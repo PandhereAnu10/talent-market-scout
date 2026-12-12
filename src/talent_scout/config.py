@@ -1,0 +1,36 @@
+
+import os
+from pathlib import Path
+
+from dotenv import load_dotenv
+
+PROJECT_ROOT = Path(__file__).resolve().parents[2]
+
+load_dotenv(PROJECT_ROOT / ".env")
+
+
+class Settings:
+    GEMINI_API_KEY = os.getenv("GEMINI_API_KEY", "")
+    ADZUNA_APP_ID = os.getenv("ADZUNA_APP_ID", "")
+    ADZUNA_APP_KEY = os.getenv("ADZUNA_APP_KEY", "")
+
+    def validate_adzuna(self):
+        missing = []
+
+        if not self.ADZUNA_APP_ID:
+            missing.append("ADZUNA_APP_ID")
+
+        if not self.ADZUNA_APP_KEY:
+            missing.append("ADZUNA_APP_KEY")
+
+        if missing:
+            raise ValueError(
+                f"Missing environment variables: {', '.join(missing)}"
+            )
+
+    def validate_gemini(self):
+        if not self.GEMINI_API_KEY:
+            raise ValueError("Missing GEMINI_API_KEY")
+
+
+settings = Settings()

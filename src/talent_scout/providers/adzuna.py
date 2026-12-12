@@ -1,0 +1,277 @@
+
+import hashlib
+import logging
+import re
+from typing import Any
+
+import requests
+
+from talent_scout.config import settings
+from talent_scout.schemas import JobPosting, JobSearchResult
+
+
+logger = logging.getLogger(__name__)
+
+
+class AdzunaAPIError(Exception):
+    """Raised when an Adzuna API request fails."""
+
+
+class AdzunaClient:
+
+    BASE_URL = "https://api.adzuna.com/v1/api/jobs"
+
+    COUNTRY_CURRENCIES = {
+        "in": "INR",
+        "us": "USD",
+    }
+
+    def __init__(
+        self,
+        app_id: str | None = None,
+        app_key: str | None = None,
+        timeout: int = 20,
+        session: requests.Session | None = None,
+    ):
+        self.app_id = app_id or settings.ADZUNA_APP_ID
+        self.app_key = app_key or settings.ADZUNA_APP_KEY
+
+        if not self.app_id or not self.app_key:
+            raise ValueError("Adzuna API credentials are missing.")
+
+        self.timeout = timeout
+        self.session = session or requests.Session()
+
+    @staticmethod
+    def _clean_text(value: Any) -> str | None:
+        if value is None:
+            return None
+
+        cleaned = re.sub(r"\s+", " ", str(value)).strip()
+        return cleaned or None
+
+    @staticmethod
+    def _to_float(value: Any) -> float | None:
+        if value is None:
+            return None
+
+        try:
+            return float(value)
+        except (TypeError, ValueError):
+            return None
+
+    @staticmethod
+    def _to_bool(value: Any) -> bool:
+        if isinstance(value, str):
+            return value.strip().lower() in {"true", "1", "yes"}
+
+        return bool(value)
+
+    @staticmethod
+    def _get_nested_name(
+        data: dict[str, Any],
+        key: str,
+    ) -> str | None:
+        value = data.get(key)
+
+        if isinstance(value, dict):
+            return AdzunaClient._clean_text(
+                value.get("display_name")
+                or value.get("label")
+            )
+
+        return None
+
+    def _normalize_job(
+        self,
+        raw: dict[str, Any],
+        country: str,
+    ) -> JobPosting:
+
+        raw_id = raw.get("id")
+
+        title = self._clean_text(raw.get("title")) or "Untitled"
+
+        company = self._get_nested_name(raw, "company")
+        location = self._get_nested_name(raw, "location")
+        category = self._get_nested_name(raw, "category")
+
+        job_id = str(raw_id) if raw_id is not None else ""
+
+        job = JobPosting(
+            job_id=job_id,
+            title=title,
+            company=company,
+            location=location,
+            country=country.upper(),
+            description=self._clean_text(raw.get("description")),
+            salary_min=self._to_float(raw.get("salary_min")),
+            salary_max=self._to_float(raw.get("salary_max")),
+            salary_currency=self.COUNTRY_CURRENCIES[country],
+            salary_is_predicted=self._to_bool(
+                raw.get("salary_is_predicted", False)
+            ),
+            created_at=raw.get("created"),
+            category=category,
+            redirect_url=raw.get("redirect_url"),
+        )
+
+        if not job.job_id:
+            job.job_id = self._deduplication_key(job)
+
+        return job
+
+    @staticmethod
+    def _deduplication_key(job: JobPosting) -> str:
+
+        if job.job_id:
+            return job.job_id
+
+        content = "|".join(
+            [
+                job.title.lower(),
+                (job.company or "").lower(),
+                (job.location or "").lower(),
+                (job.description or "").lower(),
+            ]
+        )
+
+        return hashlib.sha256(content.encode("utf-8")).hexdigest()
+
+    def search_jobs(
+        self,
+        country: str,
+        what: str,
+        where: str,
+        results_per_page: int = 50,
+        max_pages: int = 1,
+    ) -> JobSearchResult:
+
+        country = country.strip().lower()
+
+        if country not in self.COUNTRY_CURRENCIES:
+            raise ValueError(
+                "Unsupported country. Use 'in' or 'us'."
+            )
+
+        if not what or not what.strip():
+            raise ValueError("Job role cannot be empty.")
+
+        if not where or not where.strip():
+            raise ValueError("Location cannot be empty.")
+
+        if not 1 <= results_per_page <= 50:
+            raise ValueError(
+                "results_per_page must be between 1 and 50."
+            )
+
+        if not 1 <= max_pages <= 10:
+            raise ValueError(
+                "max_pages must be between 1 and 10."
+            )
+
+        settings.validate_adzuna()
+
+        all_jobs: list[JobPosting] = []
+        total_available = 0
+        pages_fetched = 0
+
+        for page in range(1, max_pages + 1):
+
+            url = f"{self.BASE_URL}/{country}/search/{page}"
+
+            params = {
+                "app_id": self.app_id,
+                "app_key": self.app_key,
+                "what": what.strip(),
+                "where": where.strip(),
+                "results_per_page": results_per_page,
+                "content-type": "application/json",
+            }
+
+            try:
+                response = self.session.get(
+                    url,
+                    params=params,
+                    timeout=self.timeout,
+                )
+
+                response.raise_for_status()
+                payload = response.json()
+
+            except requests.RequestException as exc:
+                status = getattr(
+                    getattr(exc, "response", None),
+                    "status_code",
+                    None,
+                )
+
+                logger.exception("Adzuna API request failed.")
+
+                raise AdzunaAPIError(
+                    f"Adzuna request failed. HTTP status: "
+                    f"{status or 'unknown'}"
+                ) from exc
+
+            except ValueError as exc:
+                raise AdzunaAPIError(
+                    "Adzuna returned invalid JSON."
+                ) from exc
+
+            if not isinstance(payload, dict):
+                raise AdzunaAPIError(
+                    "Unexpected Adzuna response structure."
+                )
+
+            raw_jobs = payload.get("results", [])
+
+            if not isinstance(raw_jobs, list):
+                raise AdzunaAPIError(
+                    "Invalid results field in Adzuna response."
+                )
+
+            total_available = int(
+                payload.get("count", total_available) or 0
+            )
+
+            pages_fetched += 1
+
+            for raw_job in raw_jobs:
+                if isinstance(raw_job, dict):
+                    all_jobs.append(
+                        self._normalize_job(raw_job, country)
+                    )
+
+            if (
+                not raw_jobs
+                or len(raw_jobs) < results_per_page
+                or page * results_per_page >= total_available
+            ):
+                break
+
+        unique_jobs = []
+        seen = set()
+
+        for job in all_jobs:
+            key = self._deduplication_key(job)
+
+            if key not in seen:
+                seen.add(key)
+                unique_jobs.append(job)
+
+        logger.info(
+            "Adzuna search completed: %s fetched, %s unique.",
+            len(all_jobs),
+            len(unique_jobs),
+        )
+
+        return JobSearchResult(
+            country=country.upper(),
+            query=what,
+            location=where,
+            total_available=total_available,
+            fetched_count=len(all_jobs),
+            unique_count=len(unique_jobs),
+            pages_fetched=pages_fetched,
+            jobs=unique_jobs,
+        )
