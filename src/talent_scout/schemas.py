@@ -1,6 +1,6 @@
 
 from pydantic import BaseModel, ConfigDict, Field
-
+from pydantic import BaseModel, Field
 
 class JobPosting(BaseModel):
     # Normalized representation of a job posting
@@ -40,3 +40,15 @@ class JobSearchResult(BaseModel):
     pages_fetched: int = 0
 
     jobs: list[JobPosting] = Field(default_factory=list)
+
+
+class MarketAnalysis(BaseModel):
+    total_postings: int = 0
+    unique_postings: int = 0
+    companies: list[str] = Field(default_factory=list)
+    disclosed_salary_count: int = 0
+    predicted_salary_count: int = 0
+    median_salary: float | None = None
+    salary_currency: str
+    top_skills: list[dict[str, int | str]] = Field(default_factory=list)
+    evidence_note: str
