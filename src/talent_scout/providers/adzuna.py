@@ -1,6 +1,9 @@
 import hashlib
 import logging
 import re
+import time
+from email.utils import parsedate_to_datetime
+from datetime import datetime, timezone
 from typing import Any
 
 import requests
@@ -29,6 +32,8 @@ class AdzunaClient:
         app_key: str | None = None,
         timeout: int = 20,
         session: requests.Session | None = None,
+        max_retries: int | None = None,
+        retry_delay: float | None = None,
     ):
         self.app_id = app_id or settings.ADZUNA_APP_ID
         self.app_key = app_key or settings.ADZUNA_APP_KEY
@@ -38,6 +43,66 @@ class AdzunaClient:
 
         self.timeout = timeout
         self.session = session or requests.Session()
+        self.max_retries = settings.ADZUNA_MAX_RETRIES if max_retries is None else max(0, max_retries)
+        self.retry_delay = settings.ADZUNA_RETRY_DELAY_SECONDS if retry_delay is None else max(0.0, retry_delay)
+
+    def _retry_wait(self, response, attempt: int) -> float:
+        retry_after = getattr(response, "headers", {}).get("Retry-After") if response is not None else None
+        if retry_after:
+            try:
+                return min(10.0, max(0.0, float(retry_after)))
+            except ValueError:
+                try:
+                    retry_time = parsedate_to_datetime(retry_after)
+                    if retry_time.tzinfo is None:
+                        retry_time = retry_time.replace(tzinfo=timezone.utc)
+                    return min(10.0, max(0.0, (retry_time - datetime.now(timezone.utc)).total_seconds()))
+                except (TypeError, ValueError, OverflowError):
+                    pass
+        return min(8.0, self.retry_delay * (2 ** attempt))
+
+    def _get_payload(self, url: str, params: dict[str, Any]) -> dict[str, Any]:
+        retryable_statuses = {429, 500, 502, 503, 504}
+        last_error = None
+        for attempt in range(self.max_retries + 1):
+            response = None
+            try:
+                response = self.session.get(url, params=params, timeout=self.timeout)
+                status_code = getattr(response, "status_code", None)
+                if status_code in retryable_statuses:
+                    if attempt < self.max_retries:
+                        time.sleep(self._retry_wait(response, attempt))
+                        continue
+                    raise AdzunaAPIError(
+                        f"Adzuna request failed after {attempt + 1} attempts. HTTP status: {status_code}"
+                    )
+                response.raise_for_status()
+                payload = response.json()
+                if not isinstance(payload, dict):
+                    raise AdzunaAPIError("Unexpected Adzuna response structure.")
+                return payload
+            except AdzunaAPIError:
+                raise
+            except requests.HTTPError as exc:
+                status = getattr(getattr(exc, "response", None), "status_code", None)
+                if status in retryable_statuses and attempt < self.max_retries:
+                    last_error = exc
+                    time.sleep(self._retry_wait(response, attempt))
+                    continue
+                raise AdzunaAPIError(
+                    f"Adzuna request failed. HTTP status: {status or 'unknown'}"
+                ) from exc
+            except ValueError as exc:
+                raise AdzunaAPIError("Adzuna returned invalid JSON.") from exc
+            except requests.RequestException as exc:
+                last_error = exc
+                if attempt < self.max_retries:
+                    time.sleep(self._retry_wait(response, attempt))
+                    continue
+                raise AdzunaAPIError(
+                    f"Adzuna request failed after {attempt + 1} attempts. Network error: {exc}"
+                ) from exc
+        raise AdzunaAPIError(f"Adzuna request failed: {last_error}")
 
     @staticmethod
     def _clean_text(value: Any) -> str | None:
@@ -180,38 +245,10 @@ class AdzunaClient:
                 "content-type": "application/json",
             }
 
-            try:
-                response = self.session.get(
-                    url,
-                    params=params,
-                    timeout=self.timeout,
-                )
-                response.raise_for_status()
-                payload = response.json()
-
-            except requests.RequestException as exc:
-                status = getattr(
-                    getattr(exc, "response", None),
-                    "status_code",
-                    None,
-                )
-
-                logger.exception("Adzuna API request failed.")
-
-                raise AdzunaAPIError(
-                    "Adzuna request failed. "
-                    f"HTTP status: {status or 'unknown'}"
-                ) from exc
-
-            except ValueError as exc:
-                raise AdzunaAPIError(
-                    "Adzuna returned invalid JSON."
-                ) from exc
+            payload = self._get_payload(url, params)
 
             if not isinstance(payload, dict):
-                raise AdzunaAPIError(
-                    "Unexpected Adzuna response structure."
-                )
+                raise AdzunaAPIError("Unexpected Adzuna response structure.")
 
             raw_jobs = payload.get("results", [])
 

@@ -8,6 +8,8 @@ class ScoutState(TypedDict, total=False):
     role: str
     country: str
     location: str
+    seniority: str
+    work_arrangement: str
 
     clarification_needed: bool
     clarification_questions: list[dict[str, str]]

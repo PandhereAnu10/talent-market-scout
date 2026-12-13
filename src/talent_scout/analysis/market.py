@@ -65,25 +65,11 @@ def analyze_market(
     for job in jobs:
         if job.salary_is_predicted:
             continue
-
-        if (
-            job.salary_min is not None
-            and job.salary_max is not None
-        ):
-            salary_value = (
-                job.salary_min + job.salary_max
-            ) / 2
-
-        elif job.salary_min is not None:
-            salary_value = job.salary_min
-
-        elif job.salary_max is not None:
-            salary_value = job.salary_max
-
-        else:
+        if job.salary_min is None or job.salary_max is None:
             continue
-
-        disclosed_salaries.append(salary_value)
+        if job.salary_min < 0 or job.salary_max < 0 or job.salary_max < job.salary_min:
+            continue
+        disclosed_salaries.append((job.salary_min + job.salary_max) / 2)
 
     predicted_count = sum(
         1

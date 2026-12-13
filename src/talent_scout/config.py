@@ -9,13 +9,16 @@ load_dotenv(PROJECT_ROOT / ".env")
 
 class Settings:
     GEMINI_API_KEY = os.getenv("GEMINI_API_KEY", "")
-    GEMINI_MODEL = os.getenv(
-        "GEMINI_MODEL",
-        "gemini-3.1-flash-lite",
-    )
+    GEMINI_MODEL = os.getenv("GEMINI_MODEL", "gemini-3.1-flash-lite")
+    GEMINI_FALLBACK_MODEL = os.getenv("GEMINI_FALLBACK_MODEL", "gemini-2.5-flash")
+    GEMINI_ATTEMPTS_PER_MODEL = max(1, int(os.getenv("GEMINI_ATTEMPTS_PER_MODEL", "2")))
+    GEMINI_RETRY_DELAY_SECONDS = max(0.0, float(os.getenv("GEMINI_RETRY_DELAY_SECONDS", "1")))
 
     ADZUNA_APP_ID = os.getenv("ADZUNA_APP_ID", "")
     ADZUNA_APP_KEY = os.getenv("ADZUNA_APP_KEY", "")
+
+    ADZUNA_MAX_RETRIES = max(0, int(os.getenv("ADZUNA_MAX_RETRIES", "2")))
+    ADZUNA_RETRY_DELAY_SECONDS = max(0.0, float(os.getenv("ADZUNA_RETRY_DELAY_SECONDS", "1")))
 
     ANALYSIS_BATCH_SIZE = int(
         os.getenv("ANALYSIS_BATCH_SIZE", "200")

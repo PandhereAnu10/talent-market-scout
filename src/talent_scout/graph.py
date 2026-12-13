@@ -1,5 +1,6 @@
 import json
 import re
+import hashlib
 from typing import Any
 
 from langchain_core.messages import (
@@ -58,9 +59,10 @@ def make_job_key(job: dict) -> str:
         safe_text(job.get("title")).casefold(),
         safe_text(job.get("company")).casefold(),
         safe_text(job.get("location")).casefold(),
+        safe_text(job.get("redirect_url")).casefold(),
+        safe_text(job.get("description")).casefold(),
     ]
-
-    return "|".join(values)
+    return "fallback:" + hashlib.sha256("|".join(values).encode("utf-8")).hexdigest()
 
 
 # ---------------------------------------------------------
@@ -78,6 +80,18 @@ def validate_request_node(state: ScoutState) -> dict:
         questions.append({
             "field": "role",
             "question": "Which job role should I research?",
+        })
+
+    generic_role_terms = {
+        "engineer", "developer", "analyst", "manager", "designer",
+        "consultant", "specialist", "researcher", "architect",
+        "scientist", "intern", "executive", "administrator",
+    }
+    role_tokens = tokenize(role) if role else set()
+    if role and role_tokens and role_tokens.issubset(generic_role_terms) and state.get("clarification_attempts", 0) < 2:
+        questions.append({
+            "field": "role",
+            "question": "Could you specify the specialization (for example, Data Analyst, AI Engineer, or Product Designer)?",
         })
 
     if not location:
@@ -356,6 +370,8 @@ def execute_tool_calls_node(state: ScoutState) -> dict:
                 "location": state["location"],
                 "role": requested_title,
                 "results_per_page": max(1, min(per_page, 50)),
+                "seniority": state.get("seniority", "All levels"),
+                "work_arrangement": state.get("work_arrangement", "Any"),
             }
 
             result = search_jobs.invoke(tool_args)
@@ -416,28 +432,11 @@ def is_relevant_job(
         return False
 
     requested_titles = search_titles or [role]
+    title_tokens = tokenize(candidate)
 
     for phrase in requested_titles:
-        phrase = safe_text(phrase).casefold()
-
-        if not phrase:
-            continue
-
-        if phrase in candidate:
-            return True
-
-        role_tokens = tokenize(phrase)
-        title_tokens = tokenize(candidate)
-
-        if not role_tokens:
-            continue
-
-        overlap = (
-            len(role_tokens & title_tokens)
-            / len(role_tokens)
-        )
-
-        if overlap >= 0.8:
+        phrase_tokens = tokenize(safe_text(phrase))
+        if phrase_tokens and phrase_tokens.issubset(title_tokens):
             return True
 
     return False

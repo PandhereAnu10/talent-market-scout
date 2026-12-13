@@ -16,9 +16,11 @@ an evidence-based market brief using Gemini.
 - Uses MemorySaver as the graph checkpointer.
 - Generates job-title variants dynamically using Gemini.
 - Uses a LangChain @tool for Adzuna searches.
-- Normalizes and deduplicates job postings.
-- Checks role relevance against the requested role and
-  generated title variants.
+- Normalizes and deduplicates job postings across title searches.
+- Retries transient Adzuna API failures with bounded backoff.
+- Retries Gemini calls and can fall back to a separately configured model.
+- Checks role relevance against complete title-token matches from the requested role and generated title variants.
+- Requests clarification for generic role labels such as Engineer or Analyst.
 - Supports up to two no-result search revisions.
 - Calculates deterministic salary metrics.
 - Extracts skills dynamically from actual job descriptions.
@@ -63,10 +65,19 @@ ADZUNA_APP_ID=your_adzuna_app_id
 ADZUNA_APP_KEY=your_adzuna_app_key
 
 GEMINI_MODEL=gemini-3.1-flash-lite
+GEMINI_FALLBACK_MODEL=gemini-2.5-flash
+GEMINI_ATTEMPTS_PER_MODEL=2
+GEMINI_RETRY_DELAY_SECONDS=1
+ADZUNA_MAX_RETRIES=2
+ADZUNA_RETRY_DELAY_SECONDS=1
 ANALYSIS_BATCH_SIZE=200
 ```
 
 Never commit `.env` to GitHub.
+
+The fallback Gemini model is configurable. If your account does not have access to the example fallback model, set `GEMINI_FALLBACK_MODEL` to a model enabled for your API key.
+
+The Streamlit interface opens in light mode by default and includes a dark-mode switch. Seniority and work-arrangement selections are sent as search terms to Adzuna; they are search hints rather than guaranteed structured filters.
 
 ## Run the application
 
