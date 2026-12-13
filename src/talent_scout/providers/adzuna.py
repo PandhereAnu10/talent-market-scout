@@ -68,20 +68,22 @@ class AdzunaClient:
         return bool(value)
 
     @staticmethod
-    def _get_nested_name(
-        data: dict[str, Any],
-        key: str,
-    ) -> str | None:
+    @staticmethod
+    def _get_nested_name(data: dict[str, Any], key: str) -> str | None:
         value = data.get(key)
+
+        if isinstance(value, str):
+            return AdzunaClient._clean_text(value)
 
         if isinstance(value, dict):
             return AdzunaClient._clean_text(
                 value.get("display_name")
                 or value.get("label")
+                or value.get("name")
             )
 
         return None
-
+    
     def _normalize_job(
         self,
         raw: dict[str, Any],
