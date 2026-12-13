@@ -1,7 +1,7 @@
-
 def render_market_report(state: dict) -> str:
     analysis = state["analysis"]
     job_data = state["job_data"]
+
     jobs = job_data.get("relevant_jobs", [])
 
     lines = [
@@ -14,30 +14,49 @@ def render_market_report(state: dict) -> str:
         "## Market Overview",
         "",
         f"- Relevant postings retrieved: {analysis['unique_postings']}",
-        f"- Combined search-result count (may overlap): "
-        f"{analysis.get('search_result_count', 0)}",
-        f"- All unique postings retrieved: {len(job_data['jobs'])}",
+        (
+            "- Combined search-result count (may overlap): "
+            f"{analysis.get('search_result_count', 0)}"
+        ),
+        (
+            "- Unique postings retrieved across title searches: "
+            f"{len(job_data.get('jobs', []))}"
+        ),
         f"- Companies identified: {len(analysis['companies'])}",
         "",
         "## Compensation",
         "",
         f"- Salary currency: {analysis['salary_currency']}",
-        f"- Disclosed salary records: {analysis['disclosed_salary_count']}",
-        f"- Predicted salary records excluded: {analysis['predicted_salary_count']}",
-        f"- Median disclosed salary midpoint/value: "
-        f"{analysis['median_salary'] if analysis['median_salary'] is not None else 'Insufficient salary data'}",
+        (
+            "- Disclosed salary records: "
+            f"{analysis['disclosed_salary_count']}"
+        ),
+        (
+            "- Predicted salary records excluded: "
+            f"{analysis['predicted_salary_count']}"
+        ),
+        (
+            "- Median reported salary midpoint/value: "
+            f"{analysis['median_salary'] if analysis['median_salary'] is not None else 'Insufficient salary data'}"
+        ),
+        (
+            "- Pay period: Not assumed; the source does not "
+            "consistently provide a comparable pay period."
+        ),
         "",
         "## Frequently Mentioned Skills",
         "",
     ]
 
-    if analysis["top_skills"]:
+    if analysis.get("top_skills"):
         for item in analysis["top_skills"]:
             lines.append(
                 f"- {item['skill']}: {item['count']} postings"
             )
     else:
-        lines.append("- No matching skills identified.")
+        lines.append(
+            "- No skills could be reliably extracted from the available descriptions."
+        )
 
     lines.extend([
         "",
@@ -45,38 +64,76 @@ def render_market_report(state: dict) -> str:
         "",
     ])
 
-    for company in analysis["companies"]:
-        lines.append(f"- {company}")
+    lines.extend(
+        f"- {company}"
+        for company in analysis["companies"]
+    )
 
     if analysis.get("market_summary"):
-        lines.extend(["", "## AI Market Assessment", "", analysis["market_summary"]])
+        lines.extend([
+            "",
+            "## AI Market Assessment",
+            "",
+            analysis["market_summary"],
+        ])
 
-    for heading, key in [
+    sections = [
         ("Demand Signals", "demand_signals"),
         ("Key Market Insights", "key_insights"),
         ("Hiring Recommendations", "recommendations"),
-    ]:
+    ]
+
+    for heading, key in sections:
         items = analysis.get(key, [])
+
         if items:
-            lines.extend(["", f"## {heading}", ""])
-            lines.extend(f"- {item}" for item in items)
+            lines.extend([
+                "",
+                f"## {heading}",
+                "",
+            ])
+
+            lines.extend(
+                f"- {item}"
+                for item in items
+            )
 
     if analysis.get("hiring_outlook"):
-        lines.extend(["", "## Hiring Outlook", "", analysis["hiring_outlook"]])
+        lines.extend([
+            "",
+            "## Hiring Outlook",
+            "",
+            analysis["hiring_outlook"],
+        ])
 
     lines.extend([
         "",
         "## Evidence and Limitations",
         "",
         analysis["evidence_note"],
-        f"AI assessment confidence: {analysis.get('confidence', 'low').title()}.",
+        (
+            "AI assessment confidence: "
+            f"{analysis.get('confidence', 'low').title()}."
+        ),
         "",
-        "The fetched postings are a sample of available listings, "
-        "not a complete measure of the talent supply or hiring market.",
-        f"- {len(job_data['jobs'])} unique postings were retrieved across "
-        f"the title searches; {len(jobs)} were retained as relevant to "
-        f"the requested role.",
-        *[f"- {item}" for item in analysis.get("limitations", [])],
+        (
+            "The fetched postings are a sample of available "
+            "listings, not a complete measure of the talent "
+            "supply or hiring market."
+        ),
+        (
+            f"- {len(job_data.get('jobs', []))} unique postings "
+            "were retrieved across title searches; "
+            f"{len(jobs)} were retained as relevant."
+        ),
+    ])
+
+    lines.extend(
+        f"- {item}"
+        for item in analysis.get("limitations", [])
+    )
+
+    lines.extend([
         "",
         "## Job Evidence",
         "",

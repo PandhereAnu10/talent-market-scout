@@ -1,4 +1,5 @@
 from langchain_core.tools import tool
+
 from talent_scout.providers.adzuna import AdzunaClient
 
 
@@ -9,8 +10,10 @@ def search_jobs(
     location: str,
     results_per_page: int = 50,
 ) -> dict:
-    """Search Adzuna for real job postings matching a role and location."""
-    
+    """
+    Search Adzuna for real job postings matching a role
+    and location.
+    """
     client = AdzunaClient()
 
     result = client.search_jobs(

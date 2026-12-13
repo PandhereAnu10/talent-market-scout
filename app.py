@@ -1,11 +1,18 @@
-
 import json
+import sys
 import uuid
+from pathlib import Path
 from collections import Counter
 
 import pandas as pd
 import streamlit as st
+
 from langgraph.types import Command
+
+sys.path.insert(
+    0,
+    str(Path(__file__).resolve().parent / "src"),
+)
 
 from talent_scout.graph import scout_graph
 from talent_scout.render import render_market_report
@@ -16,7 +23,11 @@ st.set_page_config(
     layout="wide",
 )
 
-# Initialize Streamlit session state
+
+# ---------------------------------------------------------
+# Session state
+# ---------------------------------------------------------
+
 if "thread_id" not in st.session_state:
     st.session_state.thread_id = None
 
@@ -30,9 +41,11 @@ if "market_result" not in st.session_state:
     st.session_state.market_result = None
 
 
-def handle_graph_result(result):
-    """Store either a paused clarification or a completed graph result."""
+# ---------------------------------------------------------
+# Handle graph responses
+# ---------------------------------------------------------
 
+def handle_graph_result(result):
     interruptions = result.get("__interrupt__", ())
 
     if interruptions:
@@ -41,6 +54,7 @@ def handle_graph_result(result):
         st.session_state.clarification_questions = (
             interrupt_data.get("questions", [])
         )
+
         st.session_state.pending_clarification = True
         st.session_state.market_result = None
 
@@ -50,25 +64,29 @@ def handle_graph_result(result):
         st.session_state.market_result = result
 
 
+# ---------------------------------------------------------
+# Display results
+# ---------------------------------------------------------
 
 def display_market_result(result):
-    # Display the completed market report, charts and job evidence
-
     if result.get("no_results", False):
         st.warning(
-            "No matching job postings were found, even after "
-            "one revised search. Please try a different role or location."
+            "No matching job postings were found after "
+            "the allowed search revisions. Try another "
+            "role or location."
         )
         return
 
+    if "analysis" not in result or "job_data" not in result:
+        st.error("The research workflow did not return a complete result.")
+        return
+
     report = render_market_report(result)
+
     analysis = result["analysis"]
     job_data = result["job_data"]
 
-    # All retrieved postings, including those not matching the role
     jobs = job_data.get("jobs", [])
-
-    # Only relevant postings are used for market charts
     relevant_jobs = job_data.get("relevant_jobs", [])
 
     relevant_ids = {
@@ -78,7 +96,6 @@ def display_market_result(result):
 
     st.success("Market research completed!")
 
-    # Market overview
     st.subheader("Market Overview")
 
     col1, col2, col3 = st.columns(3)
@@ -100,12 +117,10 @@ def display_market_result(result):
 
     st.divider()
 
-    # Market charts
     st.subheader("Market Insights")
 
     chart_col1, chart_col2 = st.columns(2)
 
-    # Skills chart
     with chart_col1:
         st.markdown("**Frequently Mentioned Skills**")
 
@@ -118,12 +133,18 @@ def display_market_result(result):
         ]
 
         if skill_rows:
-            skill_df = pd.DataFrame(skill_rows).set_index("Skill")
-            st.bar_chart(skill_df, y="Postings")
+            skill_df = (
+                pd.DataFrame(skill_rows)
+                .set_index("Skill")
+            )
+
+            st.bar_chart(
+                skill_df,
+                y="Postings",
+            )
         else:
             st.info("No skill data available.")
 
-    # Company chart
     with chart_col2:
         st.markdown("**Companies in Relevant Postings**")
 
@@ -133,18 +154,21 @@ def display_market_result(result):
         )
 
         if company_counts:
-            company_df = pd.DataFrame(
-                [
-                    {"Company": company, "Postings": count}
-                    for company, count in company_counts.most_common(10)
-                ]
-            ).set_index("Company")
+            company_df = pd.DataFrame([
+                {
+                    "Company": company,
+                    "Postings": count,
+                }
+                for company, count in company_counts.most_common(10)
+            ]).set_index("Company")
 
-            st.bar_chart(company_df, y="Postings")
+            st.bar_chart(
+                company_df,
+                y="Postings",
+            )
         else:
             st.info("No company data available.")
 
-    # Salary chart
     st.markdown("**Disclosed Salary Evidence**")
 
     salary_rows = []
@@ -153,42 +177,48 @@ def display_market_result(result):
         if job.get("salary_is_predicted", False):
             continue
 
-        salary_min = job.get("salary_min")
-        salary_max = job.get("salary_max")
-
-        available_values = [
+        values = [
             value
-            for value in (salary_min, salary_max)
+            for value in (
+                job.get("salary_min"),
+                job.get("salary_max"),
+            )
             if value is not None
         ]
 
-        if available_values:
-            midpoint = sum(available_values) / len(available_values)
-
+        if values:
             salary_rows.append({
                 "Posting": f"Posting {index}",
                 "Company": job.get("company") or "Not available",
-                "Salary midpoint/value": midpoint,
+                "Reported salary midpoint/value": (
+                    sum(values) / len(values)
+                ),
             })
 
     if salary_rows:
-        salary_df = pd.DataFrame(salary_rows).set_index("Posting")
+        salary_df = (
+            pd.DataFrame(salary_rows)
+            .set_index("Posting")
+        )
 
         st.bar_chart(
             salary_df,
-            y="Salary midpoint/value",
+            y="Reported salary midpoint/value",
         )
 
         st.caption(
-            "Only disclosed, non-predicted salary values are included. "
-            "A single available salary bound is shown as that value."
+            "Only disclosed, non-predicted values are included. "
+            "The source does not consistently identify a pay "
+            "period, so these values are not converted to annual "
+            "or hourly amounts."
         )
     else:
-        st.info("No disclosed salary data available for charting.")
+        st.info(
+            "No disclosed salary data available for charting."
+        )
 
     st.divider()
 
-    # Market report
     st.subheader("Market Brief")
     st.markdown(report)
 
@@ -201,41 +231,51 @@ def display_market_result(result):
 
     st.download_button(
         "Download JSON Results",
-        data=json.dumps(result, indent=2, default=str),
+        data=json.dumps(
+            result,
+            indent=2,
+            default=str,
+        ),
         file_name="market_results.json",
         mime="application/json",
     )
 
     st.divider()
 
-    # All retrieved postings
     st.subheader("Retrieved Job Postings")
 
     if jobs:
+        table_data = []
+
+        for job in jobs:
+            table_data.append({
+                "Title": job.get("title") or "Not available",
+                "Company": job.get("company") or "Not available",
+                "Location": job.get("location") or "Not available",
+                "Currency": job.get("salary_currency") or "Not available",
+                "Salary Min": (
+                    job.get("salary_min")
+                    if job.get("salary_min") is not None
+                    else "Not available"
+                ),
+                "Salary Max": (
+                    job.get("salary_max")
+                    if job.get("salary_max") is not None
+                    else "Not available"
+                ),
+                "Predicted Salary": job.get(
+                    "salary_is_predicted",
+                    False,
+                ),
+                "Relevant to Request": (
+                    "Yes"
+                    if job.get("job_id") in relevant_ids
+                    else "No"
+                ),
+            })
+
         st.dataframe(
-            [
-                {
-                    "Title": job.get("title") or "Not available",
-                    "Company": job.get("company") or "Not available",
-                    "Location": job.get("location") or "Not available",
-                    "Currency": job.get("salary_currency") or "Not available",
-                    "Salary Min": (
-                        job.get("salary_min")
-                        if job.get("salary_min") is not None
-                        else "Not available"
-                    ),
-                    "Salary Max": (
-                        job.get("salary_max")
-                        if job.get("salary_max") is not None
-                        else "Not available"
-                    ),
-                    "Predicted Salary": job.get("salary_is_predicted", False),
-                    "Relevant to Request": (
-                        "Yes" if job.get("job_id") in relevant_ids else "No"
-                    ),
-                }
-                for job in jobs
-            ],
+            table_data,
             use_container_width=True,
             hide_index=True,
         )
@@ -243,43 +283,49 @@ def display_market_result(result):
         st.info("No individual job postings were returned.")
 
 
-# Page header
+# ---------------------------------------------------------
+# Main UI
+# ---------------------------------------------------------
+
 st.title("Talent Market Scout")
 
 st.caption(
-    "Research real job postings and explore talent market insights."
+    "Research real job postings and explore talent-market insights."
 )
+
 
 with st.sidebar:
     st.header("About")
 
     st.write(
         "Talent Market Scout helps hiring teams understand "
-        "job-market demand, compensation evidence and frequently "
-        "mentioned skills."
+        "job-market demand, compensation evidence and "
+        "frequently mentioned skills."
     )
 
     st.divider()
     st.caption("Data source: Adzuna")
 
 
-# Initial research form
 st.subheader("Research a job market")
 
 with st.form("market_search"):
     role = st.text_input(
         "Job role",
-        placeholder="e.g. Data Analyst",
+        placeholder="Enter a job title or specialization",
     )
 
     country = st.selectbox(
         "Country",
-        options=["India", "United States"],
+        options=[
+            "India",
+            "United States",
+        ],
     )
 
     location = st.text_input(
         "Location",
-        placeholder="e.g. Bangalore or New York",
+        placeholder="Enter a city or region",
     )
 
     submitted = st.form_submit_button(
@@ -288,7 +334,10 @@ with st.form("market_search"):
     )
 
 
-# Start a new graph execution
+# ---------------------------------------------------------
+# Initial graph invocation
+# ---------------------------------------------------------
+
 if submitted:
     st.session_state.market_result = None
     st.session_state.pending_clarification = False
@@ -297,12 +346,12 @@ if submitted:
     thread_id = str(uuid.uuid4())
     st.session_state.thread_id = thread_id
 
-    country_code = "in" if country == "India" else "us"
-
     initial_state = {
         "role": role.strip(),
-        "country": country_code,
+        "country": "in" if country == "India" else "us",
         "location": location.strip(),
+        "search_retry_count": 0,
+        "clarification_attempts": 0,
     }
 
     config = {
@@ -312,7 +361,7 @@ if submitted:
     }
 
     try:
-        with st.spinner("Understanding your research request..."):
+        with st.spinner("Researching the job market..."):
             result = scout_graph.invoke(
                 initial_state,
                 config=config,
@@ -324,15 +373,13 @@ if submitted:
         st.error(f"Market research failed: {exc}")
 
 
-# Display clarification questions and resume the same execution
+# ---------------------------------------------------------
+# Clarification and resume
+# ---------------------------------------------------------
+
 if st.session_state.pending_clarification:
     st.divider()
     st.subheader("Additional Information Required")
-
-    st.write(
-        "Please answer the following questions so I can "
-        "continue the market research."
-    )
 
     with st.form("clarification_form"):
         answers = {}
@@ -342,7 +389,9 @@ if st.session_state.pending_clarification:
 
             answers[field] = st.text_input(
                 question["question"],
-                key=f"answer_{st.session_state.thread_id}_{field}",
+                key=(
+                    f"answer_{st.session_state.thread_id}_{field}"
+                ),
             )
 
         clarification_submitted = st.form_submit_button(
@@ -367,9 +416,16 @@ if st.session_state.pending_clarification:
             handle_graph_result(result)
 
         except Exception as exc:
-            st.error(f"Unable to resume market research: {exc}")
+            st.error(
+                f"Unable to resume market research: {exc}"
+            )
 
 
-# Display the completed report
+# ---------------------------------------------------------
+# Final results
+# ---------------------------------------------------------
+
 if st.session_state.market_result is not None:
-    display_market_result(st.session_state.market_result)
+    display_market_result(
+        st.session_state.market_result
+    )

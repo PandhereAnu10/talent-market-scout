@@ -1,20 +1,25 @@
-
 import os
 from pathlib import Path
 
 from dotenv import load_dotenv
 
 PROJECT_ROOT = Path(__file__).resolve().parents[2]
-
 load_dotenv(PROJECT_ROOT / ".env")
 
 
 class Settings:
     GEMINI_API_KEY = os.getenv("GEMINI_API_KEY", "")
-    GEMINI_MODEL = os.getenv("GEMINI_MODEL", "gemini-3.1-flash-lite")
+    GEMINI_MODEL = os.getenv(
+        "GEMINI_MODEL",
+        "gemini-3.1-flash-lite",
+    )
+
     ADZUNA_APP_ID = os.getenv("ADZUNA_APP_ID", "")
     ADZUNA_APP_KEY = os.getenv("ADZUNA_APP_KEY", "")
-    ANALYSIS_BATCH_SIZE = int(os.getenv("ANALYSIS_BATCH_SIZE", 200))
+
+    ANALYSIS_BATCH_SIZE = int(
+        os.getenv("ANALYSIS_BATCH_SIZE", "200")
+    )
 
     def validate_adzuna(self):
         missing = []
@@ -34,5 +39,12 @@ class Settings:
         if not self.GEMINI_API_KEY:
             raise ValueError("Missing GEMINI_API_KEY")
 
+    def validate_batch_size(self):
+        if self.ANALYSIS_BATCH_SIZE <= 0:
+            raise ValueError(
+                "ANALYSIS_BATCH_SIZE must be greater than zero."
+            )
+
 
 settings = Settings()
+settings.validate_batch_size()
