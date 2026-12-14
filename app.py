@@ -599,38 +599,26 @@ def apply_styles():
 
         /* ================= Report Tabs ================= */
         [data-testid="stTabs"] button[data-baseweb="tab"] {{
-            background-color: #172440 !important;
-            color: #FFFFFF !important;
+            color: #172440 !important;
             font-weight: 700 !important;
-            border-radius: 8px 8px 0 0 !important;
         }}
 
-        /* Keep tab text white */
-        [data-testid="stTabs"] button[data-baseweb="tab"] *,
-        [data-testid="stTabs"] button[data-baseweb="tab"] p {{
-            color: #FFFFFF !important;
+        [data-testid="stTabs"] button[data-baseweb="tab"] * {{
+            color: #172440 !important;
         }}
 
-        /* Selected tab */
-        [data-testid="stTabs"] button[data-baseweb="tab"][aria-selected="true"] {{
-            background-color: #172440 !important;
-            border-bottom: 3px solid {p["accent"]} !important;
+        [data-testid="stTabs"] button[data-baseweb="tab"][aria-selected="true"],
+        [data-testid="stTabs"] button[data-baseweb="tab"][aria-selected="true"] * {{
+            color: {p["accent"]} !important;
+            font-weight: 800 !important;
         }}
 
-        /* No hover effect */
-        [data-testid="stTabs"] button[data-baseweb="tab"]:hover {{
-            background-color: #172440 !important;
-            color: #FFFFFF !important;
-            box-shadow: none !important;
-        }}
-
-        /* Remove default highlight */
         [data-baseweb="tab-highlight"] {{
-            background-color: transparent !important;
+            background-color: {p["accent"]} !important;
         }}
 
         [data-baseweb="tab-border"] {{
-            background-color: #172440 !important;
+            background-color: #E6E3F0 !important;
         }}
 
         /* ================= About panel ================= */
