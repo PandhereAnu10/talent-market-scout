@@ -10,6 +10,8 @@ def render_market_report(state: dict) -> str:
         f"**Role:** {state['role']}",
         f"**Location:** {state['location']}",
         f"**Country:** {state['country'].upper()}",
+        f"**Seniority Level:** {state['seniority']}",
+        f"**Currency:** {state['currency']}",
         "",
         "## Market Overview",
         "",

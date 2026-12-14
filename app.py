@@ -597,13 +597,20 @@ def apply_styles():
             margin-top: 2px;
         }}
 
-        [data-testid="stTabs"] button {{
-            font-weight: 700;
+        /* ================= Report Tabs ================= */
+        [data-testid="stTabs"] button[data-baseweb="tab"] {{
+            color: #172440 !important;
+            font-weight: 700 !important;
         }}
 
-        [data-testid="stTabs"] button[aria-selected="true"],
-        [data-testid="stTabs"] button[aria-selected="true"] p {{
+        [data-testid="stTabs"] button[data-baseweb="tab"] * {{
+            color: #172440 !important;
+        }}
+
+        [data-testid="stTabs"] button[data-baseweb="tab"][aria-selected="true"],
+        [data-testid="stTabs"] button[data-baseweb="tab"][aria-selected="true"] * {{
             color: {p["accent"]} !important;
+            font-weight: 800 !important;
         }}
 
         [data-baseweb="tab-highlight"] {{
