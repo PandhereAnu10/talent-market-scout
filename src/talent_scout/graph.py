@@ -108,7 +108,9 @@ def validate_request_node(state: ScoutState) -> dict:
 
     return {
         "clarification_needed": bool(questions),
-        "clarification_questions": questions,
+        "clarification_questions": (
+            questions or state.get("clarification_questions", [])
+        ),
     }
 
 

@@ -13,6 +13,40 @@ def render_market_report(state: dict) -> str:
         f"**Seniority Level:** {state['seniority']}",
         f"**Currency:** {state['currency']}",
         "",
+    ]
+
+    clarification_questions = state.get(
+        "clarification_questions", []
+    )
+    clarification_answers = state.get(
+        "clarification_answers", {}
+    )
+
+    if clarification_questions:
+        lines.extend([
+            "## Clarification History",
+            "",
+        ])
+
+        for question in clarification_questions:
+            field = question.get("field", "")
+            question_text = question.get("question", "")
+            answer = clarification_answers.get(field)
+
+            lines.extend([
+                f"**Question:** {question_text}",
+                f"**Answer:** {answer or 'Not provided'}",
+                "",
+            ])
+    else:
+        lines.extend([
+            "## Clarification History",
+            "",
+            "No clarification was required.",
+            "",
+        ])
+
+    lines.extend([
         "## Market Overview",
         "",
         f"- Relevant postings retrieved: {analysis['unique_postings']}",
@@ -48,7 +82,7 @@ def render_market_report(state: dict) -> str:
         "",
         "## Frequently Mentioned Skills",
         "",
-    ]
+    ])
 
     if analysis.get("top_skills"):
         for item in analysis["top_skills"]:
