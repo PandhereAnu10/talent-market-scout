@@ -59,11 +59,11 @@ The application follows a state-driven architecture orchestrated by LangGraph.
 
 ### System Architecture
 
-![Talent Market Scout Architecture Diagram](src/diagrams/talent_market_scout_architecture_diagram.png)
+![Talent Market Scout Architecture Diagram](src/diagrams/talent_market_scout_architecture_diagram.svg)
 
 ### Workflow Diagram
 
-![Talent Market Scout Workflow Diagram](src/diagrams/talent_market_scout_workflow_diagram.png)
+![Talent Market Scout Workflow Diagram](src/diagrams/talent_market_scout_workflow_diagram.svg)
 
 ### Workflow Overview
 
