@@ -174,6 +174,15 @@ class AdzunaClient:
         country: str,
     ) -> JobPosting:
         raw_id = raw.get("id")
+        
+        salary_min = self._to_float(raw.get("salary_min"))
+        salary_max = self._to_float(raw.get("salary_max"))
+
+        if salary_min == 0:
+            salary_min = None
+
+        if salary_max == 0:
+            salary_max = None
 
         job = JobPosting(
             job_id=str(raw_id) if raw_id is not None else "",
@@ -182,8 +191,8 @@ class AdzunaClient:
             location=self._get_nested_name(raw, "location"),
             country=country.upper(),
             description=self._clean_text(raw.get("description")),
-            salary_min=self._to_float(raw.get("salary_min")),
-            salary_max=self._to_float(raw.get("salary_max")),
+            salary_min=salary_min,
+            salary_max=salary_max,
             salary_currency=self.COUNTRY_CURRENCIES[country],
             salary_is_predicted=self._to_bool(
                 raw.get("salary_is_predicted", False)

@@ -18,15 +18,12 @@ def search_jobs(
     """
     client = AdzunaClient()
 
-    query_terms = [role]
-    if seniority and seniority != "All levels":
-        query_terms.append(seniority)
-    if work_arrangement and work_arrangement != "Any":
-        query_terms.append(work_arrangement)
-
+    # Adzuna does not expose a structured seniority/work-arrangement
+    # filter in this integration. Keep the search broad; seniority is
+    # inferred from returned titles/descriptions in the graph.
     result = client.search_jobs(
         country=country,
-        what=" ".join(query_terms),
+        what=role,
         where=location,
         results_per_page=results_per_page,
         max_pages=1,

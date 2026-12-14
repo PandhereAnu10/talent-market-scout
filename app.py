@@ -1,10 +1,10 @@
-
 import json
 import sys
 import uuid
 from collections import Counter
 from pathlib import Path
 
+import altair as alt
 import pandas as pd
 import streamlit as st
 from langgraph.types import Command
@@ -22,15 +22,16 @@ st.set_page_config(
 )
 
 THEME = {
-    "page": "#F5F3FF",
+    "page": "#F3F1FC",
     "surface": "#FFFFFF",
     "soft": "#EFECFF",
     "text": "#172440",
     "muted": "#68738B",
     "border": "#E6E3F0",
-    "accent": "#2563EB",
-    "accent_dark": "#1D4ED8",
-    "sidebar": "#172541",
+    "accent": "#5B3FD6",
+    "accent_dark": "#4A31BD",
+    "sidebar": "#121A33",
+    "nav_active": "#5B3FD6",
 }
 if "theme" not in st.session_state:
     st.session_state.theme = "Light"
@@ -51,6 +52,98 @@ if "active_page" not in st.session_state:
     st.session_state.active_page = "Home"
 
 
+# ---------------------------------------------------------------------------
+# Icons: Lucide (lucide.dev, ISC licence) path data, one consistent stroke set
+# ---------------------------------------------------------------------------
+LUCIDE = {
+    "briefcase": (
+        "<rect width='20' height='14' x='2' y='7' rx='2' ry='2'/>"
+        "<path d='M16 21V5a2 2 0 0 0-2-2h-4a2 2 0 0 0-2 2v16'/>"
+    ),
+    "map-pin": (
+        "<path d='M20 10c0 6-8 12-8 12s-8-6-8-12a8 8 0 0 1 16 0Z'/>"
+        "<circle cx='12' cy='10' r='3'/>"
+    ),
+    "users": (
+        "<path d='M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2'/>"
+        "<circle cx='9' cy='7' r='4'/>"
+        "<path d='M22 21v-2a4 4 0 0 0-3-3.87'/>"
+        "<path d='M16 3.13a4 4 0 0 1 0 7.75'/>"
+    ),
+    "laptop": (
+        "<path d='M20 16V7a2 2 0 0 0-2-2H6a2 2 0 0 0-2 2v9m16 0H4m16 0 "
+        "1.28 2.55a1 1 0 0 1-.9 1.45H3.62a1 1 0 0 1-.9-1.45L4 16'/>"
+    ),
+    "globe": (
+        "<circle cx='12' cy='12' r='10'/>"
+        "<path d='M12 2a14.5 14.5 0 0 0 0 20 14.5 14.5 0 0 0 0-20'/>"
+        "<path d='M2 12h20'/>"
+    ),
+    "banknote": (
+        "<rect width='20' height='12' x='2' y='6' rx='2'/>"
+        "<circle cx='12' cy='12' r='2'/><path d='M6 12h.01M18 12h.01'/>"
+    ),
+    "percent": (
+        "<line x1='19' x2='5' y1='5' y2='19'/>"
+        "<circle cx='6.5' cy='6.5' r='2.5'/>"
+        "<circle cx='17.5' cy='17.5' r='2.5'/>"
+    ),
+    "star": (
+        "<polygon points='12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 "
+        "12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2'/>"
+    ),
+    "shield-check": (
+        "<path d='M20 13c0 5-3.5 7.5-7.66 8.95a1 1 0 0 1-.67-.01C7.5 20.5 "
+        "4 18 4 13V6a1 1 0 0 1 1-1c2 0 4.5-1.2 6.24-2.72a1.17 1.17 0 0 1 "
+        "1.52 0C14.51 3.81 17 5 19 5a1 1 0 0 1 1 1z'/>"
+        "<path d='m9 12 2 2 4-4'/>"
+    ),
+    "search": "<circle cx='11' cy='11' r='8'/><path d='m21 21-4.3-4.3'/>",
+    "bar-chart": (
+        "<line x1='12' x2='12' y1='20' y2='10'/>"
+        "<line x1='18' x2='18' y1='20' y2='4'/>"
+        "<line x1='6' x2='6' y1='20' y2='16'/>"
+    ),
+    "info": (
+        "<circle cx='12' cy='12' r='10'/><path d='M12 16v-4'/>"
+        "<path d='M12 8h.01'/>"
+    ),
+}
+
+
+def icon_svg(name, size=20, stroke_width=2):
+    """Inline SVG that inherits its colour from the surrounding text."""
+    return (
+        f'<svg xmlns="http://www.w3.org/2000/svg" width="{size}" '
+        f'height="{size}" viewBox="0 0 24 24" fill="none" '
+        f'stroke="currentColor" stroke-width="{stroke_width}" '
+        'stroke-linecap="round" stroke-linejoin="round">'
+        + LUCIDE[name].replace("'", '"')
+        + "</svg>"
+    )
+
+
+def _uri_icon(name, color="%237B86A0"):
+    """CSS url() version of an icon, used inside inputs and selects."""
+    svg = (
+        "<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' "
+        "fill='none' stroke='" + color + "' stroke-width='2' "
+        "stroke-linecap='round' stroke-linejoin='round'>"
+        + LUCIDE[name]
+        + "</svg>"
+    )
+    svg = svg.replace("<", "%3C").replace(">", "%3E")
+    return 'url("data:image/svg+xml;utf8,' + svg + '")'
+
+
+ICON_BRIEFCASE = _uri_icon("briefcase")
+ICON_PIN = _uri_icon("map-pin")
+ICON_USERS = _uri_icon("users")
+ICON_LAPTOP = _uri_icon("laptop")
+ICON_GLOBE = _uri_icon("globe")
+ICON_MONEY = _uri_icon("banknote")
+
+
 def apply_styles():
     p = THEME
 
@@ -59,8 +152,8 @@ def apply_styles():
         <style>
         @import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap');
 
-        .stApp {{
-            background: {p["page"]};
+        html, body, .stApp, [data-testid="stAppViewContainer"], .main {{
+            background: {p["page"]} !important;
             color: {p["text"]};
             font-family: Inter, sans-serif;
         }}
@@ -69,189 +162,477 @@ def apply_styles():
             background: transparent;
         }}
 
+        [data-testid="stToolbarActions"],
+        [data-testid="stMainMenu"],
+        [data-testid="stAppDeployButton"],
+        [data-testid="stDecoration"],
+        #MainMenu,
+        footer {{
+            visibility: hidden;
+        }}
+
+        /* keep the sidebar open/close arrows usable */
+        [data-testid="stExpandSidebarButton"],
+        [data-testid="collapsedControl"],
+        [data-testid="stSidebarCollapseButton"] {{
+            visibility: visible !important;
+            display: flex !important;
+        }}
+
+        [data-testid="stExpandSidebarButton"] *,
+        [data-testid="collapsedControl"] *,
+        [data-testid="stSidebarCollapseButton"] * {{
+            color: {p["accent"]} !important;
+        }}
+
+        [data-testid="stSidebarCollapseButton"] * {{
+            color: #D5DDF2 !important;
+        }}
+
         .block-container {{
-            max-width: 1450px;
-            padding: 1.5rem 2rem 3rem;
+            max-width: 1400px;
+            padding: 1.6rem 2.4rem 3rem;
         }}
 
-        [data-testid="stSidebar"] {{
-            background: {p["sidebar"]};
+        /* ================= Sidebar ================= */
+        section[data-testid="stSidebar"][aria-expanded="true"] {{
+            width: 272px !important;
+            min-width: 272px !important;
         }}
 
-        [data-testid="stSidebar"] * {{
-            color: #FFFFFF;
+        [data-testid="stSidebar"],
+        [data-testid="stSidebar"] > div:first-child {{
+            background: {p["sidebar"]} !important;
         }}
 
-        [data-testid="stSidebar"] [data-testid="stMarkdownContainer"] p {{
-            color: #C8D2E5;
+        [data-testid="stSidebar"] [data-testid="stSidebarHeader"] {{
+            background: transparent;
+            padding-bottom: 0;
+        }}
+
+        [data-testid="stSidebar"] .block-container,
+        [data-testid="stSidebarUserContent"] {{
+            padding-top: 1.4rem;
+        }}
+
+        [data-testid="stSidebar"] hr {{
+            border-color: rgba(255,255,255,.10);
+            margin: 1.1rem 0;
         }}
 
         .brand {{
-            padding: 12px 8px 24px;
+            display: flex;
+            align-items: center;
+            gap: 13px;
+            padding: 4px 4px 2px;
+        }}
+
+        .brand-mark {{
+            width: 46px;
+            height: 46px;
+            flex-shrink: 0;
+            border-radius: 13px;
+            background: linear-gradient(135deg, #7C5CFF 0%, #3F6BFF 100%);
+            display: flex;
+            align-items: center;
+            justify-content: center;
+        }}
+
+        .brand-mark svg {{
+            width: 26px;
+            height: 26px;
         }}
 
         .brand-title {{
-            color: white;
-            font-size: 1.3rem;
+            color: #FFFFFF;
+            font-size: 1.08rem;
             font-weight: 800;
             line-height: 1.2;
-            margin-top: 15px;
+            letter-spacing: -0.01em;
         }}
 
         .brand-subtitle {{
-            color: #C8D2E5;
-            font-size: .82rem;
-            line-height: 1.5;
-            margin-top: 8px;
+            color: #9FB0D0;
+            font-size: .76rem;
+            font-weight: 500;
+            margin-top: 4px;
+        }}
+
+        [data-testid="stSidebar"] .stButton {{
+            margin-bottom: 6px;
+        }}
+
+        [data-testid="stSidebar"] .stButton button {{
+            background: transparent !important;
+            color: #D5DDF2 !important;
+            border: none !important;
+            border-radius: 11px !important;
+            min-height: 46px;
+            padding: 0 16px !important;
+            justify-content: flex-start !important;
+            gap: 12px;
+            box-shadow: none !important;
+        }}
+
+        [data-testid="stSidebar"] .stButton button * {{
+            color: inherit !important;
+        }}
+
+        [data-testid="stSidebar"] .stButton button p {{
+            font-size: .95rem;
+            font-weight: 600;
+            text-align: left !important;
+        }}
+
+        [data-testid="stSidebar"] .stButton button [data-testid="stIconMaterial"] {{
+            font-size: 1.35rem;
+        }}
+
+        [data-testid="stSidebar"] .stButton button:hover {{
+            background: rgba(255,255,255,.08) !important;
+            color: #FFFFFF !important;
+        }}
+
+        [data-testid="stSidebar"] .stButton button[kind="primary"],
+        [data-testid="stSidebar"] [data-testid="stBaseButton-primary"] {{
+            background: {p["nav_active"]} !important;
+            color: #FFFFFF !important;
+        }}
+
+        [data-testid="stSidebar"] [data-testid="stCaptionContainer"],
+        [data-testid="stSidebar"] [data-testid="stCaptionContainer"] p {{
+            color: #9FB0D0 !important;
+            font-size: .8rem;
+        }}
+
+        .sidebar-spacer {{
+            height: max(24px, calc(100vh - 560px));
         }}
 
         .sidebar-footer {{
-            background: rgba(255,255,255,.09);
-            color: white;
-            padding: 13px;
+            background: rgba(255,255,255,.07);
+            border: 1px solid rgba(255,255,255,.08);
+            color: #E7ECFA;
+            padding: 12px 14px;
             border-radius: 12px;
-            font-size: .8rem;
-            margin-top: 30px;
+            font-size: .82rem;
+            font-weight: 600;
+            margin-top: 12px;
+            display: flex;
+            align-items: center;
+            gap: 10px;
         }}
 
+        .sidebar-footer::before {{
+            content: "";
+            width: 9px;
+            height: 9px;
+            border-radius: 50%;
+            background: #34D27B;
+            box-shadow: 0 0 0 4px rgba(52,210,123,.18);
+            flex-shrink: 0;
+        }}
+
+        /* ================= Page headings ================= */
         .hero {{
-            background: linear-gradient(110deg, #EFECFF, #FFFFFF);
-            border: 1px solid {p["border"]};
-            border-radius: 18px;
-            padding: 27px 30px;
-            margin-bottom: 20px;
+            background: transparent;
+            border: none;
+            padding: 4px 0 6px;
+            margin-bottom: 18px;
         }}
 
         .hero h1 {{
             color: #172440;
-            font-size: 1.9rem;
+            font-size: 2.05rem;
             font-weight: 800;
-            margin: 0 0 10px;
+            letter-spacing: -0.02em;
+            margin: 0 0 8px;
+            padding: 0;
         }}
 
         .hero p {{
             color: #68738B;
             margin: 0;
-            font-size: .94rem;
+            font-size: .98rem;
         }}
 
-        .search-card {{
-            background: #FFFFFF;
-            border: 1px solid {p["border"]};
-            border-radius: 16px;
-            padding: 20px 22px 10px;
-            box-shadow: 0 5px 18px rgba(30,35,80,.06);
-            margin-bottom: 18px;
+        /* ================= Search Parameters card ================= */
+        div[data-testid="stVerticalBlockBorderWrapper"]:has(.search-heading) {{
+            background: #FFFFFF !important;
+            border: 1px solid {p["border"]} !important;
+            border-radius: 16px !important;
+            padding: 24px 26px 20px !important;
+            box-shadow: 0 6px 22px rgba(30,35,80,.06);
         }}
 
         .search-heading {{
-            font-size: 1.08rem;
+            display: flex;
+            align-items: center;
+            gap: 10px;
+            font-size: 1.1rem;
             font-weight: 800;
             color: #172440;
-            margin-bottom: 15px;
+            margin-bottom: 14px;
+        }}
+
+        .search-heading svg {{
+            color: {p["accent"]};
         }}
 
         .stTextInput label,
-        .stSelectbox label {{
+        .stSelectbox label,
+        .stRadio label {{
             color: #172440 !important;
             font-size: .84rem !important;
             font-weight: 650 !important;
         }}
 
         .stTextInput input {{
-            height: 43px;
-            border-radius: 9px;
+            height: 46px;
+            border-radius: 10px;
             border: 1px solid #DCDDE8;
-            background: #FFFFFF;
+            background-color: #FFFFFF;
             color: #172440;
+            font-size: .93rem;
+        }}
+
+        .stTextInput input:focus {{
+            border-color: {p["accent"]};
+            box-shadow: 0 0 0 3px rgba(91,63,214,.14);
+        }}
+
+        .stTextInput input::placeholder {{
+            color: #9AA3B5;
+        }}
+
+        .stTextInput input:disabled {{
+            -webkit-text-fill-color: #172440;
+            opacity: 1;
+            background-color: #F8F8FC;
+        }}
+
+        .stTextInput input[aria-label^="Job Role"],
+        .stTextInput input[aria-label^="Location"],
+        .stTextInput input[aria-label="Currency"] {{
+            padding-left: 44px;
+            background-repeat: no-repeat;
+            background-position: 15px center;
+            background-size: 18px 18px;
+        }}
+
+        .stTextInput input[aria-label^="Job Role"] {{
+            background-image: {ICON_BRIEFCASE};
+        }}
+
+        .stTextInput input[aria-label^="Location"] {{
+            background-image: {ICON_PIN};
+        }}
+
+        .stTextInput input[aria-label="Currency"] {{
+            background-image: {ICON_MONEY};
         }}
 
         .stSelectbox [data-baseweb="select"] > div {{
-            min-height: 43px;
-            border-radius: 9px;
+            min-height: 46px;
+            border-radius: 10px;
             border: 1px solid #DCDDE8;
-            background: #FFFFFF;
+            background-color: #FFFFFF;
             color: #172440;
+            background-repeat: no-repeat;
+            background-position: 15px center;
+            background-size: 18px 18px;
+            padding-left: 42px;
         }}
 
+        div[data-baseweb="select"]:has(input[aria-label="Seniority Level"]) > div {{
+            background-image: {ICON_USERS};
+        }}
+
+        div[data-baseweb="select"]:has(input[aria-label="Work Arrangement"]) > div {{
+            background-image: {ICON_LAPTOP};
+        }}
+
+        div[data-baseweb="select"]:has(input[aria-label="Country"]) > div {{
+            background-image: {ICON_GLOBE};
+        }}
+
+        /* ================= Buttons ================= */
         .stButton button,
-        .stFormSubmitButton button {{
-            border-radius: 9px !important;
-            min-height: 42px;
+        .stFormSubmitButton button,
+        .stDownloadButton button {{
+            border-radius: 10px !important;
+            min-height: 44px;
             font-weight: 700 !important;
         }}
 
-        .stFormSubmitButton button[kind="primary"] {{
-            background: #2563EB !important;
+        .stButton button[kind="primary"],
+        .stFormSubmitButton button[kind="primary"],
+        .stFormSubmitButton button[kind="primaryFormSubmit"],
+        [data-testid="stBaseButton-primary"],
+        [data-testid="stBaseButton-primaryFormSubmit"] {{
+            background: {p["accent"]} !important;
             color: #FFFFFF !important;
             border: none !important;
-            border-radius: 10px !important;
-            min-height: 43px;
-            font-size: 0.9rem;
-            font-weight: 700;
+            min-height: 48px;
+            font-size: .95rem;
         }}
 
-        .stFormSubmitButton button[kind="primary"]:hover {{
-            background: #1D4ED8 !important;
+        .stButton button[kind="primary"]:hover,
+        .stFormSubmitButton button[kind="primary"]:hover,
+        .stFormSubmitButton button[kind="primaryFormSubmit"]:hover,
+        [data-testid="stBaseButton-primary"]:hover,
+        [data-testid="stBaseButton-primaryFormSubmit"]:hover {{
+            background: {p["accent_dark"]} !important;
         }}
 
-        [data-testid="stSidebar"] .stButton button {{
-            background: transparent !important;
-            color: #E8EDFA !important;
-            border: 1px solid transparent !important;
-            text-align: left !important;
+        .stButton button[kind="primary"] *,
+        .stFormSubmitButton button *,
+        [data-testid="stBaseButton-primary"] *,
+        [data-testid="stBaseButton-primaryFormSubmit"] * {{
+            color: #FFFFFF !important;
         }}
 
-        [data-testid="stSidebar"] .stButton button:hover {{
-            background: rgba(255,255,255,.10) !important;
-            border-color: rgba(255,255,255,.15) !important;
+        [data-testid="stDownloadButton"] button {{
+            background: #FFFFFF !important;
+            color: #2B2A6B !important;
+            border: 1px solid #CFCBEA !important;
         }}
 
+        [data-testid="stDownloadButton"] button * {{
+            color: inherit !important;
+        }}
+
+        [data-testid="stDownloadButton"] button[kind="primary"],
+        [data-testid="stDownloadButton"] [data-testid="stBaseButton-primary"] {{
+            background: {p["accent"]} !important;
+            color: #FFFFFF !important;
+            border: none !important;
+        }}
+
+        /* ================= Clarification ================= */
         .clarification {{
             background: linear-gradient(110deg, #EFECFF, #FFFFFF);
             border: 1px solid #E2DDF8;
             border-radius: 15px;
             padding: 18px 20px;
-            margin: 17px 0;
+            margin: 18px 0 10px;
+            color: #172440;
         }}
 
         .clarification-title {{
+            display: flex;
+            align-items: center;
+            gap: 9px;
             color: #172440;
             font-weight: 800;
-            font-size: 1rem;
+            font-size: 1.02rem;
             margin-bottom: 7px;
+        }}
+
+        .clarification-title svg {{
+            color: {p["accent"]};
+        }}
+
+        /* ================= Report ================= */
+        .report-heading {{
+            display: flex;
+            align-items: center;
+            gap: 10px;
+            color: #172440;
+            font-size: 1.2rem;
+            font-weight: 800;
+        }}
+
+        .report-heading svg {{
+            color: {p["accent"]};
+        }}
+
+        .report-pill {{
+            background: #DDF5E3;
+            color: #1E7F43;
+            font-size: .68rem;
+            font-weight: 700;
+            letter-spacing: .03em;
+            padding: 5px 12px;
+            border-radius: 999px;
         }}
 
         .metric-card {{
             background: white;
             border: 1px solid #E6E3F0;
-            border-radius: 13px;
-            padding: 15px;
-            min-height: 105px;
+            border-radius: 14px;
+            padding: 16px 18px;
+            min-height: 150px;
             box-shadow: 0 4px 14px rgba(30,35,80,.05);
         }}
 
-        .metric-label {{
-            color: #68738B;
-            font-size: .78rem;
-            font-weight: 650;
+        .metric-icon {{
+            width: 38px;
+            height: 38px;
+            border-radius: 10px;
+            display: flex;
+            align-items: center;
+            justify-content: center;
         }}
 
         .metric-value {{
             color: #172440;
-            font-size: 1.45rem;
+            font-size: 1.5rem;
             font-weight: 800;
-            margin-top: 8px;
+            margin-top: 12px;
+            line-height: 1.15;
+            word-break: break-word;
+        }}
+
+        .metric-label {{
+            color: #172440;
+            font-size: .82rem;
+            font-weight: 650;
+            margin-top: 5px;
         }}
 
         .metric-caption {{
             color: #68738B;
             font-size: .73rem;
-            margin-top: 4px;
+            margin-top: 2px;
         }}
 
         [data-testid="stTabs"] button {{
             font-weight: 700;
+        }}
+
+        [data-testid="stTabs"] button[aria-selected="true"],
+        [data-testid="stTabs"] button[aria-selected="true"] p {{
+            color: {p["accent"]} !important;
+        }}
+
+        [data-baseweb="tab-highlight"] {{
+            background-color: {p["accent"]} !important;
+        }}
+
+        [data-baseweb="tab-border"] {{
+            background-color: #E6E3F0 !important;
+        }}
+
+        /* ================= About panel ================= */
+        .panel {{
+            background: #FFFFFF;
+            border: 1px solid {p["border"]};
+            border-radius: 16px;
+            padding: 22px 26px;
+            box-shadow: 0 5px 18px rgba(30,35,80,.06);
+            margin-bottom: 18px;
+            color: #172440;
+        }}
+
+        .panel:empty {{
+            display: none;
+        }}
+
+        .panel-heading {{
+            font-size: 1.08rem;
+            font-weight: 800;
+            margin-bottom: 10px;
         }}
 
         hr {{
@@ -272,20 +653,71 @@ def apply_styles():
         unsafe_allow_html=True,
     )
 
-TELESCOPE = """
-<svg viewBox="0 0 100 100" width="60" height="60"
-     xmlns="http://www.w3.org/2000/svg">
-  <g fill="none" stroke="#F6F2FF" stroke-width="5"
-     stroke-linecap="round" stroke-linejoin="round">
-    <path d="M18 37 L61 18 L73 38 L30 57 Z"/>
-    <path d="M29 57 L43 78 M57 44 L47 77 M39 78 L62 78"/>
-    <path d="M18 37 L13 28 L57 9 L61 18"/>
-    <path d="M69 24 L80 18 M75 38 L86 34"/>
-  </g>
-  <path d="M80 9 L83 17 L91 20 L83 23 L80 31
-           L77 23 L69 20 L77 17 Z" fill="#F3C96B"/>
-</svg>
-"""
+
+BRAND_MARK = (
+    '<svg viewBox="0 0 24 24" fill="none" stroke="#FFFFFF" stroke-width="2.6" '
+    'stroke-linecap="round" xmlns="http://www.w3.org/2000/svg">'
+    '<path d="M5 20v-6M12 20V8M19 20v-9"/>'
+    '<path d="M18.5 1.5l.8 1.9 1.9.8-1.9.8-.8 1.9-.8-1.9-1.9-.8 1.9-.8z" '
+    'fill="#FFD36E" stroke="none"/></svg>'
+)
+
+SEARCH_ICON = icon_svg("search", 20)
+INFO_ICON = icon_svg("info", 20)
+CHART_ICON = icon_svg("bar-chart", 22)
+
+METRIC_ICONS = {
+    "▣": ("briefcase", "#2F5FD0", "#E8EFFF"),
+    "%": ("percent", "#6D4AE0", "#EFEAFF"),
+    "✦": ("star", "#D98A0B", "#FFF3DC"),
+    "✓": ("shield-check", "#1E9A4D", "#E3F6EA"),
+}
+
+
+def static_bar_chart(
+    frame, x, y, tooltip, horizontal=False, height=320, bar_size=None
+):
+    """
+    Bar chart that does NOT react to the mouse wheel.
+
+    st.bar_chart ships with built-in zoom/pan, so scrolling the page while
+    the cursor is over a chart zooms the axes instead. A plain Altair chart
+    with no .interactive() and no selection params has no zoom at all, so
+    the wheel always scrolls the page.
+    """
+    bar_options = {
+        "color": THEME["accent"],
+        "cornerRadiusEnd": 4,
+    }
+    if bar_size is not None:
+        bar_options["size"] = bar_size
+
+    bar = alt.Chart(frame).mark_bar(**bar_options)
+
+    if horizontal:
+        bar = bar.encode(
+            x=alt.X(
+                f"{y}:Q",
+                title=y,
+                axis=alt.Axis(tickMinStep=1),
+            ),
+            y=alt.Y(f"{x}:N", sort="-x", title=None,
+                    axis=alt.Axis(labelLimit=260)),
+            tooltip=tooltip,
+        )
+    else:
+        bar = bar.encode(
+            x=alt.X(
+                f"{x}:N",
+                sort="-y",
+                title=None,
+                axis=alt.Axis(labelAngle=-45, labelLimit=140),
+            ),
+            y=alt.Y(f"{y}:Q", title=y),
+            tooltip=tooltip,
+        )
+
+    return bar.properties(height=height)
 
 
 def handle_graph_result(result):
@@ -308,11 +740,14 @@ def handle_graph_result(result):
 
 
 def metric_card(label, value, caption, symbol):
+    name, fg, bg = METRIC_ICONS.get(symbol, ("info", "#68738B", "#EEF0F6"))
+
     st.markdown(
         f"""
         <div class="metric-card">
-            <div class="metric-label">{symbol} &nbsp; {label}</div>
+            <div class="metric-icon" style="background:{bg};color:{fg};">{icon_svg(name, 20)}</div>
             <div class="metric-value">{value}</div>
+            <div class="metric-label">{label}</div>
             <div class="metric-caption">{caption}</div>
         </div>
         """,
@@ -324,7 +759,8 @@ def display_market_result(result):
     if result.get("no_results", False):
         st.warning(
             "No matching job postings were found after the "
-            "allowed search revisions. Try another role or location."
+            "allowed search attempts. Try a broader job title "
+            "or a nearby location."
         )
         return
 
@@ -347,10 +783,10 @@ def display_market_result(result):
     report = render_market_report(result)
 
     st.markdown(
-        """
+        f"""
         <div style="display:flex;justify-content:space-between;
-                    align-items:center;margin:5px 0 15px;">
-            <div class="report-heading">Market Research Report</div>
+                    align-items:center;margin:22px 0 14px;">
+            <div class="report-heading">{CHART_ICON}Market Research Report</div>
             <span class="report-pill">LIVE JOB DATA</span>
         </div>
         """,
@@ -471,15 +907,21 @@ def display_market_result(result):
                 .set_index("Skill")
             )
 
-            st.bar_chart(
-                skill_df,
-                y="Postings",
-                use_container_width=True,
+            st.altair_chart(
+                static_bar_chart(
+                    skill_df.reset_index(),
+                    x="Skill",
+                    y="Postings",
+                    tooltip=["Skill", "Postings"],
+                    horizontal=True,
+                    height=max(240, 30 * len(skill_df)),
+                ),
+                width="stretch",
             )
 
             st.dataframe(
                 skill_rows,
-                use_container_width=True,
+                width="stretch",
                 hide_index=True,
             )
         else:
@@ -495,11 +937,10 @@ def display_market_result(result):
             low = job.get("salary_min")
             high = job.get("salary_max")
 
-            if (
-                job.get("salary_is_predicted", False)
-                or low is None
-                or high is None
-            ):
+            if job.get("salary_is_predicted", False):
+                continue
+
+            if low is None and high is None:
                 continue
 
             try:
@@ -508,14 +949,20 @@ def display_market_result(result):
             except (TypeError, ValueError):
                 continue
 
-            if low < 0 or high < low:
+            if low is not None and low < 0:
+                continue
+
+            if high is not None and high < 0:
+                continue
+
+            if low is not None and high is not None and high < low:
                 continue
 
             salary_rows.append({
                 "Posting": f"Posting {index}",
                 "Company": job.get("company") or "Not available",
-                "Minimum": low,
-                "Maximum": high,
+                "Minimum": low if low is not None else "Not available",
+                "Maximum": high if high is not None else "Not available",
                 "Currency": job.get("salary_currency") or "Not available",
             })
 
@@ -530,29 +977,55 @@ def display_market_result(result):
         if salary_rows:
             st.dataframe(
                 salary_rows,
-                use_container_width=True,
+                width="stretch",
                 hide_index=True,
             )
 
-            midpoint_data = pd.DataFrame([
-                {
-                    "Posting": row["Posting"],
-                    "Reported Range Midpoint": (
-                        row["Minimum"] + row["Maximum"]
-                    ) / 2,
-                }
-                for row in salary_rows
-            ]).set_index("Posting")
+            complete_salary_rows = [
+                row for row in salary_rows
+                if isinstance(row["Minimum"], (int, float))
+                and isinstance(row["Maximum"], (int, float))
+            ]
 
-            st.bar_chart(
-                midpoint_data,
-                y="Reported Range Midpoint",
-                use_container_width=True,
-            )
+            if complete_salary_rows:
+                midpoint_data = pd.DataFrame([
+                    {
+                        "Posting": row["Posting"],
+                        "Reported Range Midpoint": (
+                            row["Minimum"] + row["Maximum"]
+                        ) / 2,
+                    }
+                    for row in complete_salary_rows
+                ]).set_index("Posting")
+
+                salary_chart_df = pd.DataFrame(complete_salary_rows).merge(
+                    midpoint_data.reset_index(),
+                    on="Posting",
+                )
+
+                st.altair_chart(
+                    static_bar_chart(
+                        salary_chart_df,
+                        x="Posting",
+                        y="Reported Range Midpoint",
+                        tooltip=[
+                            "Posting",
+                            "Company",
+                            "Minimum",
+                            "Maximum",
+                            "Reported Range Midpoint",
+                            "Currency",
+                        ],
+                        height=340,
+                        bar_size=36,
+                    ),
+                    width="stretch",
+                )
+            else:
+                st.info("No complete disclosed salary ranges are available for charting.")
         else:
             st.info(
-                "No complete disclosed salary ranges "
-                "are available for charting."
+                "No disclosed salary ranges are available."
             )
 
         st.write(
@@ -615,10 +1088,22 @@ def display_market_result(result):
                         else "No"
                     ),
                 })
+            
+            rows = pd.DataFrame(rows)
+
+            for column in ["Salary Min", "Salary Max"]:
+                if column in rows.columns:
+                    rows[column] = rows[column].apply(
+                        lambda value: (
+                            "Not available"
+                            if pd.isna(value) or value is None
+                            else str(value)
+                        )
+                    )
 
             st.dataframe(
                 rows,
-                use_container_width=True,
+                width="stretch",
                 hide_index=True,
             )
         else:
@@ -632,7 +1117,8 @@ def display_market_result(result):
             data=json.dumps(result, indent=2, default=str),
             file_name="market_results.json",
             mime="application/json",
-            use_container_width=True,
+            width="stretch",
+            icon=":material/download:",
         )
 
     with download2:
@@ -641,7 +1127,9 @@ def display_market_result(result):
             data=report,
             file_name="market_brief.md",
             mime="text/markdown",
-            use_container_width=True,
+            width="stretch",
+            type="primary",
+            icon=":material/download:",
         )
 
 
@@ -652,10 +1140,10 @@ with st.sidebar:
     st.markdown(
         f"""
         <div class="brand">
-            <div class="brand-icon">{TELESCOPE}</div>
-            <div class="brand-title">Talent<br>Market Scout</div>
-            <div class="brand-subtitle">
-                AI-powered talent<br>market intelligence
+            <div class="brand-mark">{BRAND_MARK}</div>
+            <div>
+                <div class="brand-title">Talent Market<br>Scout</div>
+                <div class="brand-subtitle">Talent market intelligence</div>
             </div>
         </div>
         """,
@@ -664,15 +1152,16 @@ with st.sidebar:
 
     st.divider()
 
-    for page, label in [
-        ("Home", "⌂   Home"),
-        ("Reports", "▤   Reports"),
-        ("About", "ⓘ   About"),
+    for page, label, nav_icon in [
+        ("Home", "Home", ":material/home:"),
+        ("Reports", "Reports", ":material/bar_chart:"),
+        ("About", "About", ":material/info:"),
     ]:
         if st.button(
             label,
             key=f"nav_{page}",
-            use_container_width=True,
+            icon=nav_icon,
+            width="stretch",
             type=(
                 "primary"
                 if st.session_state.active_page == page
@@ -681,6 +1170,8 @@ with st.sidebar:
         ):
             st.session_state.active_page = page
             st.rerun()
+
+    st.markdown('<div class="sidebar-spacer"></div>', unsafe_allow_html=True)
 
     st.divider()
 
@@ -765,77 +1256,67 @@ else:
         """,
         unsafe_allow_html=True,
     )
-
     
     with st.container(border=True):
         st.markdown(
-            '<div class="search-heading">Search Parameters</div>',
+            f'<div class="search-heading">{SEARCH_ICON}'
+            "Search Parameters</div>",
             unsafe_allow_html=True,
         )
 
-        with st.container(border=True):
-            with st.form("market_search", border=False):
+        col1, col2 = st.columns(2, gap="medium")
 
-                col1, col2 = st.columns(2, gap="medium")
+        with col1:
+            role = st.text_input(
+                "Job Role *",
+                placeholder="e.g. Data Analyst",
+            )
 
-                with col1:
-                    role = st.text_input(
-                        "Job Role *",
-                        placeholder="e.g. Data Analyst",
-                    )
+        with col2:
+            location = st.text_input(
+                "Location *",
+                placeholder="e.g. Bengaluru, India",
+            )
 
-                with col2:
-                    location = st.text_input(
-                        "Location *",
-                        placeholder="e.g. Bengaluru, India",
-                    )
+        col3, col4 = st.columns(2, gap="medium")
 
-                col3, col4 = st.columns(2, gap="medium")
+        with col3:
+            seniority = st.selectbox(
+                "Seniority Level",
+                [
+                    "All levels",
+                    "Entry level",
+                    "Mid level",
+                    "Senior",
+                    "Lead",
+                    "Director",
+                ],
+                key="seniority_select",
+            )
 
-                with col3:
-                    seniority = st.selectbox(
-                        "Seniority Level",
-                        [
-                            "All levels",
-                            "Entry level",
-                            "Mid level",
-                            "Senior",
-                            "Lead",
-                            "Director",
-                        ],
-                    )
+        with col4:
+            country = st.selectbox(
+                "Country",
+                ["India", "United States"],
+                key="country_select",
+            )
 
-                with col4:
-                    work_arrangement = st.selectbox(
-                        "Work Arrangement",
-                        ["Any", "On-site", "Hybrid", "Remote"],
-                    )
+        col5, col6 = st.columns(2, gap="medium")
+        with col5:
+            currency = "INR" if country == "India" else "USD"
+            st.text_input(
+                "Currency",
+                value=currency,
+                disabled=True,
+                key=f"currency_display_{country}",
+            )
 
-                col5, col6 = st.columns(2, gap="medium")
-
-                with col5:
-                    country = st.selectbox(
-                        "Country",
-                        ["India", "United States"],
-                    )
-
-                with col6:
-                    currency = "INR" if country == "India" else "USD"
-                    st.text_input(
-                        "Currency",
-                        value=currency,
-                        disabled=True,
-                    )
-
-                left, center, right = st.columns([1, 2, 1])
-
-                with center:
-                    submitted = st.form_submit_button(
-                        "Generate Market Brief",
-                        type="primary",
-                        use_container_width=True,
-                    )
-
+        submitted = st.button(
+            "Generate Market Brief",
+            type="primary",
+            width="stretch",
+            icon=":material/auto_awesome:",
+        )
 
     if submitted:
 
@@ -855,6 +1336,9 @@ else:
                 "role": role.strip(),
                 "country": "in" if country == "India" else "us",
                 "location": location.strip(),
+                "seniority": seniority,
+                "work_arrangement": "Any",
+                "currency": currency,
                 "search_retry_count": 0,
                 "clarification_attempts": 0,
             }
@@ -882,10 +1366,10 @@ else:
     if st.session_state.pending_clarification:
 
         st.markdown(
-            """
+            f"""
             <div class="clarification">
                 <div class="clarification-title">
-                    A little more detail needed
+                    {INFO_ICON}A little more detail needed
                 </div>
                 Please clarify your request so the research
                 focuses on the right talent market.
@@ -900,16 +1384,30 @@ else:
 
             for question in st.session_state.clarification_questions:
                 field = question["field"]
+                answer_key = f"answer_{st.session_state.thread_id}_{field}"
+                options = question.get("options")
 
-                answers[field] = st.text_input(
-                    question["question"],
-                    key=f"answer_{st.session_state.thread_id}_{field}",
+                if options:
+                    answers[field] = st.radio(
+                        question["question"],
+                        options,
+                        horizontal=True,
+                        key=answer_key,
+                    )
+                else:
+                    answers[field] = st.text_input(
+                        question["question"],
+                        key=answer_key,
+                    )
+
+            _, button_col = st.columns([3, 1])
+
+            with button_col:
+                continue_search = st.form_submit_button(
+                    "Continue Research  →",
+                    type="primary",
+                    width="stretch",
                 )
-
-            continue_search = st.form_submit_button(
-                "Continue Research",
-                type="primary",
-            )
 
         if continue_search:
 

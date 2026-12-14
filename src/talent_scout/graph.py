@@ -415,6 +415,105 @@ def tokenize(value: str) -> set[str]:
     )
 
 
+def infer_seniority(job: dict) -> str:
+    """Infer seniority conservatively from a posting's title/description.
+
+    Adzuna has no dedicated seniority field in this integration. Explicit
+    seniority wording in the title takes priority; otherwise use clear
+    experience requirements from the description. Ambiguous postings remain
+    Unknown so a specific-level filter does not silently treat them as a match.
+    """
+    title = safe_text(job.get("title")).casefold()
+    description = safe_text(job.get("description")).casefold()
+
+    if re.search(r"\b(director|vice president|\bvp\b|head of|chief)\b", title):
+        return "Director"
+    if re.search(r"\b(lead|tech lead|team lead|principal|staff engineer)\b", title):
+        return "Lead"
+    if re.search(r"\b(senior|sr\.?)\b", title):
+        return "Senior"
+    if re.search(
+        r"\b(intern|internship|junior|jr\.?|entry[- ]level|graduate|fresher|trainee)\b",
+        title,
+    ):
+        return "Entry level"
+    if re.search(r"\b(mid[- ]level|intermediate)\b", title):
+        return "Mid level"
+
+    exp_range = re.search(
+        r"\b(\d+)\s*(?:-|to)\s*(\d+)\s*(?:years?|yrs?)"
+        r"(?:\s+of)?(?:\s+relevant)?\s+experience\b",
+        description,
+    )
+    if exp_range:
+        low, high = int(exp_range.group(1)), int(exp_range.group(2))
+        if high <= 2:
+            return "Entry level"
+        if low >= 8:
+            return "Lead"
+        if low >= 5:
+            return "Senior"
+        if high <= 5:
+            return "Mid level"
+        return "Unknown"
+
+    exp_plus = re.search(
+        r"\b(\d+)\s*\+\s*(?:years?|yrs?)(?:\s+of)?"
+        r"(?:\s+relevant)?\s+experience\b",
+        description,
+    )
+    if exp_plus:
+        years = int(exp_plus.group(1))
+        if years <= 2:
+            return "Entry level"
+        if years <= 4:
+            return "Mid level"
+        if years <= 7:
+            return "Senior"
+        return "Lead"
+
+    exp_exact = re.search(
+        r"\b(\d+)\s*(?:years?|yrs?)(?:\s+of)?"
+        r"(?:\s+relevant)?\s+experience\b",
+        description,
+    )
+    if exp_exact:
+        years = int(exp_exact.group(1))
+        if years <= 2:
+            return "Entry level"
+        if years <= 5:
+            return "Mid level"
+        if years <= 9:
+            return "Senior"
+        return "Lead"
+
+    return "Unknown"
+
+
+def filter_jobs_by_seniority(
+    jobs: list[dict],
+    selected: str,
+) -> tuple[list[dict], int]:
+    """Apply inferred seniority; keep unclassified counts separately."""
+    for job in jobs:
+        job["inferred_seniority"] = infer_seniority(job)
+
+    unknown_count = sum(
+        job["inferred_seniority"] == "Unknown"
+        for job in jobs
+    )
+
+    if not selected or selected == "All levels":
+        return jobs, unknown_count
+
+    # For a specific level, only confidently classified matches are included.
+    filtered = [
+        job for job in jobs
+        if job["inferred_seniority"] == selected
+    ]
+    return filtered, unknown_count
+
+
 def is_relevant_job(
     role: str,
     title: str,
@@ -454,8 +553,40 @@ def collect_jobs_node(state: ScoutState) -> dict:
     fetched_count = 0
     pages_fetched = 0
     errors = []
+    
+    tool_messages = [
+        message
+        for message in state.get("messages", [])
+        if isinstance(message, ToolMessage)
+    ]
 
-    for message in state.get("messages", []):
+    # Fallback: if Gemini did not call the search tool,
+    # execute the approved searches directly.
+    if not tool_messages:
+        print("No tool call received. Running fallback Adzuna search.")
+
+        for title in state.get("search_titles", []):
+            try:
+                result = search_jobs.invoke({
+                    "country": state["country"],
+                    "location": state["location"],
+                    "role": title,
+                    "results_per_page": 50,
+                    "seniority": state.get("seniority", "All levels"),
+                    "work_arrangement": state.get("work_arrangement", "Any"),
+                })
+
+                tool_messages.append(
+                    ToolMessage(
+                        content=json.dumps(result, default=str),
+                        tool_call_id=f"fallback_{len(tool_messages)}",
+                    )
+                )
+
+            except Exception as exc:
+                errors.append(f"{title}: {exc}")
+
+    for message in tool_messages:
         if not isinstance(message, ToolMessage):
             continue
 
@@ -501,6 +632,9 @@ def collect_jobs_node(state: ScoutState) -> dict:
         raise RuntimeError(
             "Job searches failed: " + "; ".join(errors)
         )
+        
+    print("Total combined postings:", len(combined))
+    print("Search tool errors:", errors)
 
     relevant = [
         job
@@ -511,6 +645,18 @@ def collect_jobs_node(state: ScoutState) -> dict:
             state.get("search_titles", []),
         )
     ]
+
+    role_relevant_count = len(relevant)
+    selected_seniority = state.get("seniority", "All levels")
+    relevant, seniority_unknown_count = filter_jobs_by_seniority(
+        relevant,
+        selected_seniority,
+    )
+    print(
+        f"Role-relevant postings: {role_relevant_count}; "
+        f"seniority-filtered postings: {len(relevant)}; "
+        f"unclassified seniority: {seniority_unknown_count}"
+    )
 
     result = JobSearchResult(
         country=state["country"].upper(),
@@ -526,7 +672,17 @@ def collect_jobs_node(state: ScoutState) -> dict:
     job_data = result.model_dump()
     job_data["relevant_jobs"] = relevant
     job_data["relevant_count"] = len(relevant)
+    job_data["role_relevant_count"] = role_relevant_count
     job_data["search_result_count"] = total_available
+    job_data["seniority_filter"] = selected_seniority
+    job_data["seniority_unclassified_count"] = seniority_unknown_count
+    if selected_seniority and selected_seniority != "All levels":
+        job_data["seniority_note"] = (
+            "Seniority is inferred from job titles and explicit experience "
+            "requirements; Adzuna does not provide a dedicated seniority field. "
+            f"{seniority_unknown_count} postings with unknown seniority were "
+            "excluded from this specific-level result."
+        )
 
     return {
         "job_data": job_data,
@@ -712,6 +868,20 @@ def analyze_jobs_in_batches(
     print(f"Configured batch size: {batch_size}")
     print(f"Total batches: {total_batches}")
 
+    selected_seniority = state.get("seniority", "All levels") or "All levels"
+    seniority_instruction = (
+        f"\nThe requested seniority filter is: {selected_seniority}. "
+        "The postings supplied have already been filtered for this selection. "
+        "Describe the market for this selected seniority only. Do not label the "
+        "sample as mid-level, senior, director, or another level unless that "
+        "matches the selected filter and the supplied evidence. If the sample "
+        "is small, state that limitation instead of generalizing."
+        if selected_seniority != "All levels"
+        else "\nThe request covers all seniority levels. Do not imply that the "
+             "sample represents only one seniority level."
+    )
+    analysis_system_prompt = MARKET_ANALYSIS_PROMPT + seniority_instruction
+
     for start in range(0, len(jobs), batch_size):
         batch_number = start // batch_size + 1
         batch = jobs[start:start + batch_size]
@@ -738,12 +908,13 @@ def analyze_jobs_in_batches(
         ]
 
         insight = model.invoke([
-            SystemMessage(content=MARKET_ANALYSIS_PROMPT),
+            SystemMessage(content=analysis_system_prompt),
             HumanMessage(
                 content=json.dumps({
                     "role": state["role"],
                     "location": state["location"],
                     "country": state["country"],
+                    "requested_seniority": selected_seniority,
                     "batch_number": batch_number,
                     "total_batches": total_batches,
                     "batch_posting_count": len(batch),
@@ -791,7 +962,8 @@ def analyze_jobs_in_batches(
                     "Combine these batch assessments into one "
                     "overall market assessment. Use only the "
                     "supplied findings. Avoid repetition and "
-                    "preserve uncertainty and limitations."
+                    "preserve uncertainty and limitations. "
+                    + seniority_instruction
                 )
             ),
             HumanMessage(
@@ -799,6 +971,7 @@ def analyze_jobs_in_batches(
                     "role": state["role"],
                     "location": state["location"],
                     "country": state["country"],
+                    "requested_seniority": selected_seniority,
                     "total_relevant_postings": len(jobs),
                     "deterministic_metrics": (
                         factual_analysis.model_dump()
@@ -867,6 +1040,10 @@ def analyze_market_node(state: ScoutState) -> dict:
     )
 
     limitations = list(insights.limitations)
+
+    seniority_note = job_data.get("seniority_note")
+    if seniority_note:
+        limitations.append(seniority_note)
 
     if skill_errors:
         limitations.append(
