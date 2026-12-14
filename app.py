@@ -597,30 +597,6 @@ def apply_styles():
             margin-top: 2px;
         }}
 
-        /* ================= Report Tabs ================= */
-        [data-testid="stTabs"] button[data-baseweb="tab"] {{
-            color: #172440 !important;
-            font-weight: 700 !important;
-        }}
-
-        [data-testid="stTabs"] button[data-baseweb="tab"] * {{
-            color: #172440 !important;
-        }}
-
-        [data-testid="stTabs"] button[data-baseweb="tab"][aria-selected="true"],
-        [data-testid="stTabs"] button[data-baseweb="tab"][aria-selected="true"] * {{
-            color: {p["accent"]} !important;
-            font-weight: 800 !important;
-        }}
-
-        [data-baseweb="tab-highlight"] {{
-            background-color: {p["accent"]} !important;
-        }}
-
-        [data-baseweb="tab-border"] {{
-            background-color: #E6E3F0 !important;
-        }}
-
         /* ================= About panel ================= */
         .panel {{
             background: #FFFFFF;
@@ -844,227 +820,230 @@ def display_market_result(result):
             "✓",
         )
 
-    summary_tab, skills_tab, salary_tab, outlook_tab = st.tabs(
-        [
-            "Market Summary",
-            "Top Skills",
-            "Compensation",
-            "Hiring Outlook",
-        ]
-    )
+        # ================= Market Summary =================
+    st.markdown("---")
+    st.markdown("## 1. Market Summary")
 
-    with summary_tab:
-        left, right = st.columns([1.5, 1], gap="large")
+    left, right = st.columns([1.5, 1], gap="large")
 
-        with left:
-            st.markdown("#### Market Overview")
-
-            st.write(
-                analysis.get("market_summary")
-                or "No market summary is available."
-            )
-
-            st.markdown("#### Demand Signals")
-
-            signals = analysis.get("demand_signals", [])
-
-            if signals:
-                for signal in signals:
-                    st.markdown(f"- {signal}")
-            else:
-                st.info("No demand signals were identified.")
-
-        with right:
-            st.markdown("#### Market Evidence")
-
-            st.metric(
-                "Unique Retrieved Postings",
-                f"{len(jobs):,}",
-            )
-
-            st.metric(
-                "Companies Identified",
-                f"{len(analysis.get('companies', [])):,}",
-            )
-
-            st.caption(analysis.get("evidence_note", ""))
-
-        st.markdown("#### Companies Identified")
-
-        companies = analysis.get("companies", [])
-
+    with left:
+        st.markdown("### Market Overview")
         st.write(
-            ", ".join(companies)
-            if companies
-            else "No company names were disclosed."
+            analysis.get("market_summary")
+            or "No market summary is available."
         )
 
-    with skills_tab:
-        skill_rows = [
-            {
-                "Skill": item.get("skill", "Not available"),
-                "Postings": item.get("count", 0),
-            }
-            for item in skills
+        st.markdown("### Demand Signals")
+        signals = analysis.get("demand_signals", [])
+
+        if signals:
+            for signal in signals:
+                st.markdown(f"- {signal}")
+        else:
+            st.info("No demand signals were identified.")
+
+    with right:
+        st.markdown("### Market Evidence")
+        st.metric("Unique Retrieved Postings", f"{len(jobs):,}")
+        st.metric(
+            "Companies Identified",
+            f"{len(analysis.get('companies', [])):,}",
+        )
+        st.caption(analysis.get("evidence_note", ""))
+
+    st.markdown("### Companies Identified")
+    companies = analysis.get("companies", [])
+
+    st.write(
+        ", ".join(companies)
+        if companies
+        else "No company names were disclosed."
+    )
+
+    # ================= Top Skills =================
+    st.markdown("---")
+    st.markdown("## 2. Top Skills")
+
+    skill_rows = [
+        {
+            "Skill": item.get("skill", "Not available"),
+            "Postings": item.get("count", 0),
+        }
+        for item in skills
+    ]
+
+    if skill_rows:
+        skill_df = pd.DataFrame(skill_rows)
+
+        st.altair_chart(
+            static_bar_chart(
+                skill_df,
+                x="Skill",
+                y="Postings",
+                tooltip=["Skill", "Postings"],
+                horizontal=True,
+                height=max(240, 30 * len(skill_df)),
+            ),
+            width="stretch",
+        )
+
+        st.dataframe(
+            skill_rows,
+            width="stretch",
+            hide_index=True,
+        )
+    else:
+        st.info(
+            "No skills could be reliably extracted "
+            "from the available job descriptions."
+        )
+
+    # ================= Compensation =================
+    st.markdown("---")
+    st.markdown("## 3. Compensation Analysis")
+
+    salary_rows = []
+
+    for index, job in enumerate(relevant_jobs, start=1):
+        low = job.get("salary_min")
+        high = job.get("salary_max")
+
+        if job.get("salary_is_predicted", False):
+            continue
+
+        if low is None and high is None:
+            continue
+
+        try:
+            low = float(low) if low is not None else None
+            high = float(high) if high is not None else None
+        except (TypeError, ValueError):
+            continue
+
+        if low is not None and low < 0:
+            continue
+        if high is not None and high < 0:
+            continue
+        if low is not None and high is not None and high < low:
+            continue
+
+        salary_rows.append({
+            "Posting": f"Posting {index}",
+            "Company": job.get("company") or "Not available",
+            "Minimum": low if low is not None else "Not available",
+            "Maximum": high if high is not None else "Not available",
+            "Currency": job.get("salary_currency") or "Not available",
+        })
+
+    st.markdown("### Disclosed Salary Ranges")
+
+    st.caption(
+        "Only non-predicted salary records are included. "
+        "The chart uses postings with both salary bounds. "
+        "Pay periods and currency conversions are not inferred."
+    )
+
+    if salary_rows:
+        st.dataframe(
+            salary_rows,
+            width="stretch",
+            hide_index=True,
+        )
+
+        complete_salary_rows = [
+            row for row in salary_rows
+            if isinstance(row["Minimum"], (int, float))
+            and isinstance(row["Maximum"], (int, float))
         ]
 
-        if skill_rows:
-            skill_df = (
-                pd.DataFrame(skill_rows)
-                .set_index("Skill")
-            )
+        if complete_salary_rows:
+            salary_chart_df = pd.DataFrame([
+                {
+                    "Posting": row["Posting"],
+                    "Company": row["Company"],
+                    "Minimum": row["Minimum"],
+                    "Maximum": row["Maximum"],
+                    "Currency": row["Currency"],
+                    "Reported Range Midpoint": (
+                        row["Minimum"] + row["Maximum"]
+                    ) / 2,
+                }
+                for row in complete_salary_rows
+            ])
 
             st.altair_chart(
                 static_bar_chart(
-                    skill_df.reset_index(),
-                    x="Skill",
-                    y="Postings",
-                    tooltip=["Skill", "Postings"],
-                    horizontal=True,
-                    height=max(240, 30 * len(skill_df)),
+                    salary_chart_df,
+                    x="Posting",
+                    y="Reported Range Midpoint",
+                    tooltip=[
+                        "Posting",
+                        "Company",
+                        "Minimum",
+                        "Maximum",
+                        "Reported Range Midpoint",
+                        "Currency",
+                    ],
+                    height=340,
+                    bar_size=36,
                 ),
                 width="stretch",
             )
-
-            st.dataframe(
-                skill_rows,
-                width="stretch",
-                hide_index=True,
-            )
         else:
             st.info(
-                "No skills could be reliably extracted "
-                "from the available job descriptions."
+                "No complete disclosed salary ranges are available for charting."
             )
+    else:
+        st.info("No disclosed salary ranges are available.")
 
-    with salary_tab:
-        salary_rows = []
+    st.write(
+        f"Salary Currency: "
+        f"{analysis.get('salary_currency', 'Not available')}"
+    )
 
-        for index, job in enumerate(relevant_jobs, start=1):
-            low = job.get("salary_min")
-            high = job.get("salary_max")
+    # ================= Hiring Outlook =================
+    st.markdown("---")
+    st.markdown("## 4. Hiring Outlook")
 
-            if job.get("salary_is_predicted", False):
-                continue
+    outlook = analysis.get("hiring_outlook")
 
-            if low is None and high is None:
-                continue
-
-            try:
-                low = float(low)
-                high = float(high)
-            except (TypeError, ValueError):
-                continue
-
-            if low is not None and low < 0:
-                continue
-
-            if high is not None and high < 0:
-                continue
-
-            if low is not None and high is not None and high < low:
-                continue
-
-            salary_rows.append({
-                "Posting": f"Posting {index}",
-                "Company": job.get("company") or "Not available",
-                "Minimum": low if low is not None else "Not available",
-                "Maximum": high if high is not None else "Not available",
-                "Currency": job.get("salary_currency") or "Not available",
-            })
-
-        st.markdown("#### Disclosed Salary Ranges")
-
-        st.caption(
-            "Only non-predicted postings with both salary bounds "
-            "are charted. Pay periods and currency conversions "
-            "are not inferred."
+    if outlook:
+        st.markdown(
+            f"""
+            <div class="panel">
+                <h3 style="color:#172440;margin-top:0;">
+                    Market Assessment
+                </h3>
+                <div style="font-size:1.15rem;font-weight:800;
+                            color:#5B3FD6;">
+                    {outlook}
+                </div>
+            </div>
+            """,
+            unsafe_allow_html=True,
+        )
+    else:
+        st.info(
+            "Unable to determine the hiring outlook from available evidence."
         )
 
-        if salary_rows:
-            st.dataframe(
-                salary_rows,
-                width="stretch",
-                hide_index=True,
-            )
+    st.markdown("### Hiring Recommendations")
 
-            complete_salary_rows = [
-                row for row in salary_rows
-                if isinstance(row["Minimum"], (int, float))
-                and isinstance(row["Maximum"], (int, float))
-            ]
+    recommendations = analysis.get("recommendations", [])
 
-            if complete_salary_rows:
-                midpoint_data = pd.DataFrame([
-                    {
-                        "Posting": row["Posting"],
-                        "Reported Range Midpoint": (
-                            row["Minimum"] + row["Maximum"]
-                        ) / 2,
-                    }
-                    for row in complete_salary_rows
-                ]).set_index("Posting")
+    if recommendations:
+        for recommendation in recommendations:
+            st.markdown(f"- {recommendation}")
+    else:
+        st.info("No recommendations were generated.")
 
-                salary_chart_df = pd.DataFrame(complete_salary_rows).merge(
-                    midpoint_data.reset_index(),
-                    on="Posting",
-                )
+    limitations = analysis.get("limitations", [])
 
-                st.altair_chart(
-                    static_bar_chart(
-                        salary_chart_df,
-                        x="Posting",
-                        y="Reported Range Midpoint",
-                        tooltip=[
-                            "Posting",
-                            "Company",
-                            "Minimum",
-                            "Maximum",
-                            "Reported Range Midpoint",
-                            "Currency",
-                        ],
-                        height=340,
-                        bar_size=36,
-                    ),
-                    width="stretch",
-                )
-            else:
-                st.info("No complete disclosed salary ranges are available for charting.")
-        else:
-            st.info(
-                "No disclosed salary ranges are available."
-            )
+    if limitations:
+        st.markdown("### Limitations")
+        for limitation in limitations:
+            st.markdown(f"- {limitation}")
 
-        st.write(
-            f"Salary Currency: "
-            f"{analysis.get('salary_currency', 'Not available')}"
-        )
-
-    with outlook_tab:
-        st.markdown("#### Hiring Outlook")
-
-        st.write(
-            analysis.get("hiring_outlook")
-            or "Unable to determine from the available evidence."
-        )
-
-        st.markdown("#### Hiring Recommendations")
-
-        recommendations = analysis.get("recommendations", [])
-
-        if recommendations:
-            for recommendation in recommendations:
-                st.markdown(f"- {recommendation}")
-        else:
-            st.info("No recommendations were generated.")
-
-        limitations = analysis.get("limitations", [])
-
-        if limitations:
-            st.markdown("#### Limitations")
-
-            for limitation in limitations:
-                st.markdown(f"- {limitation}")
 
     with st.expander("Retrieved Job Postings"):
         if jobs:
